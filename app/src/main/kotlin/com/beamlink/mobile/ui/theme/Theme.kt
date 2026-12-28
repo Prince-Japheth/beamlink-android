@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.ui.theme
+package com.beamlink.mobile.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -19,7 +19,7 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun KDEOnlineTheme(content: @Composable () -> Unit) {
+fun BeamLinkTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = DarkColors,
         content = content
