@@ -324,7 +324,7 @@ class SyncEngine(
                     _events.tryEmit(SyncEvent.TransferFailed(init.transferId, err.message ?: "Rejected"))
                     sendControl(
                         ControlMessage.TransferCancel(
-                            TransferCancelPayload(init.transferId, err.message ?: "Rejected")
+                            TransferCancelPayload(transferId = init.transferId, reason = err.message ?: "Rejected")
                         )
                     )
                 }
