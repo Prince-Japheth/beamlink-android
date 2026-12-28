@@ -332,6 +332,27 @@ class SyncForegroundService : Service() {
                     stopService(Intent(this, com.beamlink.mobile.screenshare.ScreenShareService::class.java))
                 }
             }
+            is SyncEvent.ScreenShareRequested -> {
+                val promptIntent = PendingIntent.getActivity(
+                    this,
+                    3002,
+                    Intent(this, com.beamlink.mobile.screenshare.ScreenShareRequestActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                    .setSmallIcon(R.drawable.ic_tile_clipboard)
+                    .setContentTitle("${event.from} requested your screen")
+                    .setContentText("Tap to approve and start sharing")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(promptIntent)
+                    .addAction(0, "Share Screen", promptIntent)
+                    .build()
+                updateNotification(3002, notification)
+                graph.setStatusMessage("${event.from} requested your screen.")
+            }
             is SyncEvent.StatusError -> graph.setStatusMessage(event.message)
         }
     }
