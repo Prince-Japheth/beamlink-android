@@ -12,11 +12,11 @@ object ProtocolConstants {
     const val EVENT_CHUNK = "bl_chunk"
     const val INLINE_TEXT_LIMIT_BYTES = 110_000
     const val CHUNK_SIZE_BYTES = 98_304 // 96 KB raw -> ~131 KB JSON frame
-    const val CHUNK_PACE_MS = 30L
+    const val CHUNK_PACE_MS = 45L
     const val REPLAY_WINDOW_MS = 300_000L
     const val REPLAY_CACHE_CAPACITY = 512
-    const val ACK_INTERVAL_CHUNKS = 16
-    const val MAX_RETRANSMIT_ROUNDS = 3
+    const val ACK_INTERVAL_CHUNKS = 8
+    const val MAX_RETRANSMIT_ROUNDS = 4
     const val HEARTBEAT_INTERVAL_SECONDS = 25L
     const val DEFAULT_MAX_TRANSFER_BYTES = 250L * 1_048_576L
 }
