@@ -43,7 +43,9 @@ class ChunkStreamReceiver(
         val raf: RandomAccessFile,
         val received: BooleanArray = BooleanArray(meta.totalChunks),
         var receivedCount: Int = 0,
-        var receivedBytes: Long = 0L
+        var receivedBytes: Long = 0L,
+        var lastActivityMs: Long = System.currentTimeMillis(),
+        var stallAckAttempts: Int = 0
     )
 
     private val lock = Any()
@@ -80,6 +82,8 @@ class ChunkStreamReceiver(
             session.received[index] = true
             session.receivedCount++
             session.receivedBytes += bytes.size
+            session.lastActivityMs = System.currentTimeMillis()
+            session.stallAckAttempts = 0
         }
 
         if (session.receivedCount == session.meta.totalChunks) {
@@ -127,6 +131,35 @@ class ChunkStreamReceiver(
         val session = sessions.remove(transferId) ?: return@synchronized
         runCatching { session.raf.close() }
         runCatching { session.tempFile.delete() }
+    }
+
+    /**
+     * Checks active incoming sessions for stalls:
+     * - After 3s of silence, returns a missing-chunk ACK to request retransmission.
+     * - After 18s of silence, aborts and returns the timed-out transferId.
+     */
+    fun pollStalledSessions(
+        nowMs: Long = System.currentTimeMillis(),
+        nudgeAfterMs: Long = 3_000L,
+        timeoutAfterMs: Long = 18_000L
+    ): Pair<List<TransferAckPayload>, List<String>> = synchronized(lock) {
+        val acks = ArrayList<TransferAckPayload>()
+        val timedOut = ArrayList<String>()
+        val iterator = sessions.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, session) = iterator.next()
+            val idle = nowMs - session.lastActivityMs
+            if (idle >= timeoutAfterMs) {
+                runCatching { session.raf.close() }
+                runCatching { session.tempFile.delete() }
+                iterator.remove()
+                timedOut.add(id)
+            } else if (idle >= nudgeAfterMs && session.stallAckAttempts < ProtocolConstants.MAX_RETRANSMIT_ROUNDS) {
+                session.stallAckAttempts++
+                acks.add(makeAck(session))
+            }
+        }
+        acks to timedOut
     }
 
     private fun makeAck(session: IncomingSession): TransferAckPayload {
