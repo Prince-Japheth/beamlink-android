@@ -351,6 +351,12 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     if (activeTrack != null) {
                         val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
                         val (fillW, fillH) = coverVideoRect(viewSize, videoSize)
+                        // Render TextureView at actual zoomed resolution (capped to native stream res)
+                        // so portrait Fill (3.5×) stays razor-sharp instead of upscaling a tiny 720x450 texture.
+                        val drawW = (baseW * zoomScale).coerceAtMost(videoSize.width.toFloat().coerceAtLeast(baseW))
+                        val drawH = (baseH * zoomScale).coerceAtMost(videoSize.height.toFloat().coerceAtLeast(baseH))
+                        val residualScaleX = if (drawW > 0f) (baseW * zoomScale) / drawW else 1f
+                        val residualScaleY = if (drawH > 0f) (baseH * zoomScale) / drawH else 1f
                         WebRtcBlurredBackdrop(
                             track = activeTrack,
                             eglBase = graph.screenShare.eglBase,
@@ -367,8 +373,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = zoomScale
-                                    scaleY = zoomScale
+                                    scaleX = residualScaleX
+                                    scaleY = residualScaleY
                                     translationX = panX
                                     translationY = panY
                                 },
@@ -377,8 +383,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             WebRtcTextureView(
                                 track = activeTrack,
                                 eglBase = graph.screenShare.eglBase,
-                                widthPx = baseW.toInt().coerceAtLeast(1),
-                                heightPx = baseH.toInt().coerceAtLeast(1),
+                                widthPx = drawW.toInt().coerceAtLeast(1),
+                                heightPx = drawH.toInt().coerceAtLeast(1),
                                 onFrameSize = { w, h ->
                                     if (w > 10 && h > 10 && (w != videoSize.width || h != videoSize.height)) {
                                         videoSize = IntSize(w, h)
