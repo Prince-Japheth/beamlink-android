@@ -1,14 +1,14 @@
-package com.kdeonline.protocol
+package com.beamlink.protocol
 
-import com.kdeonline.protocol.crypto.EnvelopeCipher
-import com.kdeonline.protocol.crypto.KeyDerivation
-import com.kdeonline.protocol.crypto.PairingCode
-import com.kdeonline.protocol.crypto.ReplayGuard
-import com.kdeonline.protocol.crypto.hexToByteArray
-import com.kdeonline.protocol.crypto.toHexString
-import com.kdeonline.protocol.model.ClipTextPayload
-import com.kdeonline.protocol.model.ControlMessage
-import com.kdeonline.protocol.model.EncryptedEnvelope
+import com.beamlink.protocol.crypto.EnvelopeCipher
+import com.beamlink.protocol.crypto.KeyDerivation
+import com.beamlink.protocol.crypto.PairingCode
+import com.beamlink.protocol.crypto.ReplayGuard
+import com.beamlink.protocol.crypto.hexToByteArray
+import com.beamlink.protocol.crypto.toHexString
+import com.beamlink.protocol.model.ClipTextPayload
+import com.beamlink.protocol.model.ControlMessage
+import com.beamlink.protocol.model.EncryptedEnvelope
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,12 +24,12 @@ class CryptoInteropTest {
         val keys = KeyDerivation.derive(secret)
 
         // Exact vectors verified against Swift CryptoKit KDECoreTests
-        assertEquals("kdeonline-v1-69f350cc8c5abe4d27743166e01f834d", keys.channelTopic)
-        assertEquals("17b70284d57d9b529ae720568206b4c704c59ab6e7d3b30c44217cf40de3e6dc", keys.encryptionKey.toHexString())
-        assertEquals("f416b305de59b596863af43ff19236f5970c394f0fab4bc6c7f17f7ddeb71344", keys.authKey.toHexString())
+        assertEquals("beamlink-v1-caf8b12c2c3dbc312f6902c0be298e25", keys.channelTopic)
+        assertEquals("eb38d26808c20a30409a010bc5a7f1fcff2272f397a8284480170ffaa3232fef", keys.encryptionKey.toHexString())
+        assertEquals("cc61f9ebd970d660575ea5048f4afaf65089a202015a65c61165e29ed984d782", keys.authKey.toHexString())
         assertEquals("630DCD29", keys.fingerprint)
-        assertEquals("92ba41481535711596c67a96", keys.presenceKey("device-a"))
-        assertEquals("KDE1-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", PairingCode.encode(secret))
+        assertEquals("d591dad7fd38f30ae006be14", keys.presenceKey("device-a"))
+        assertEquals("BL1-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", PairingCode.encode(secret))
         assertArrayEquals(secret, PairingCode.decode(PairingCode.encode(secret)))
     }
 
@@ -38,7 +38,7 @@ class CryptoInteropTest {
         val keys = KeyDerivation.derive(vectorHex.hexToByteArray())
         val msg = ControlMessage.ClipText(
             ClipTextPayload(
-                text = "Hello from KDE Online 🔒",
+                text = "Hello from BeamLink 🔒",
                 hash = "abc123",
                 originTs = 1_700_000_000_000L,
                 forceNotify = true
