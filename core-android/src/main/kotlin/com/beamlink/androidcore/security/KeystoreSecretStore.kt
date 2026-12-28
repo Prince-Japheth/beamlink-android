@@ -20,7 +20,8 @@ data class SyncPreferences(
     val autoSaveToMediaStore: Boolean = true,
     val turnUrl: String = "",
     val turnUsername: String = "",
-    val turnPassword: String = ""
+    val turnPassword: String = "",
+    val downloadsFolderUri: String = ""
 )
 
 class KeystoreSecretStore(context: Context) {
@@ -72,7 +73,8 @@ class KeystoreSecretStore(context: Context) {
         autoSaveToMediaStore = prefs.getBoolean("auto_save_media", true),
         turnUrl = prefs.getString("turn_url", "").orEmpty(),
         turnUsername = prefs.getString("turn_user", "").orEmpty(),
-        turnPassword = prefs.getString("turn_pass", "").orEmpty()
+        turnPassword = prefs.getString("turn_pass", "").orEmpty(),
+        downloadsFolderUri = prefs.getString("downloads_folder_uri", "").orEmpty()
     )
 
     fun savePreferences(p: SyncPreferences) {
@@ -85,6 +87,7 @@ class KeystoreSecretStore(context: Context) {
             .putString("turn_url", p.turnUrl.trim())
             .putString("turn_user", p.turnUsername.trim())
             .putString("turn_pass", p.turnPassword)
+            .putString("downloads_folder_uri", p.downloadsFolderUri)
             .apply()
     }
 
