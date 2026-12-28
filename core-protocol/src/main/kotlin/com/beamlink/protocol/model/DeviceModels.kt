@@ -5,6 +5,7 @@ enum class ConnectionState(val label: String) {
     UNPAIRED("Not Paired"),
     CONNECTING("Connecting..."),
     CONNECTED("Connected"),
+    LOCAL("Connected (Local)"),
     RECONNECTING("Reconnecting..."),
     ERROR("Error")
 }
