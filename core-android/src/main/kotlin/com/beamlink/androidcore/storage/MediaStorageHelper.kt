@@ -1,4 +1,4 @@
-package com.kdeonline.androidcore.storage
+package com.beamlink.androidcore.storage
 
 import android.content.ContentValues
 import android.content.Context
@@ -9,7 +9,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import com.kdeonline.protocol.util.PathSanitizer
+import com.beamlink.protocol.util.PathSanitizer
 import java.io.File
 import java.util.UUID
 
@@ -79,9 +79,9 @@ class MediaStorageHelper(private val context: Context) {
             else -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
         val relativeDir = when {
-            isImage -> "${Environment.DIRECTORY_PICTURES}/KDE-Online"
-            isVideo -> "${Environment.DIRECTORY_MOVIES}/KDE-Online"
-            else -> "${Environment.DIRECTORY_DOWNLOADS}/KDE-Online"
+            isImage -> "${Environment.DIRECTORY_PICTURES}/BeamLink"
+            isVideo -> "${Environment.DIRECTORY_MOVIES}/BeamLink"
+            else -> "${Environment.DIRECTORY_DOWNLOADS}/BeamLink"
         }
 
         val values = ContentValues().apply {
