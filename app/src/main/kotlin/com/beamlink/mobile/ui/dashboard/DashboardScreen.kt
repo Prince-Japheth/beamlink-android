@@ -45,6 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.R
+import com.beamlink.mobile.screenshare.ScreenShareRole
+import com.beamlink.mobile.screenshare.ScreenShareService
+import com.beamlink.mobile.screenshare.ScreenShareViewerActivity
 import com.beamlink.mobile.service.SyncForegroundService
 import com.beamlink.mobile.tile.ShareClipboardTileService
 import com.beamlink.mobile.trampoline.ClipboardTrampolineActivity
@@ -62,6 +65,24 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val active by graph.activeTransfers.collectAsState()
     val recent by graph.recentTransfers.collectAsState()
     val lastMessage by graph.lastStatusMessage.collectAsState()
+    val shareRole by graph.screenShare.role.collectAsState()
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK && result.data != null) {
+            val svcIntent = Intent(context, ScreenShareService::class.java).apply {
+                action = ScreenShareService.ACTION_START
+                putExtra(ScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenShareService.EXTRA_DATA, result.data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(svcIntent)
+            } else {
+                context.startService(svcIntent)
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -173,6 +194,57 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_sax_element_plus), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Pin QS Tile")
+                }
+            }
+        }
+
+        item {
+            when (shareRole) {
+                ScreenShareRole.SHARING -> {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            context.startService(Intent(context, ScreenShareService::class.java).apply {
+                                action = ScreenShareService.ACTION_STOP
+                            })
+                        }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_sax_close_circle), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Stop Screen Share")
+                    }
+                }
+                ScreenShareRole.VIEWING -> {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            context.startActivity(Intent(context, ScreenShareViewerActivity::class.java))
+                        }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_sax_monitor), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Open Mac Screen Viewer")
+                    }
+                }
+                ScreenShareRole.IDLE -> {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (peers.isEmpty()) {
+                                Toast.makeText(context, "Connect your Mac first to share screen.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                                    as? android.media.projection.MediaProjectionManager
+                                if (mgr != null) {
+                                    mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_sax_monitor), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Share Screen to Mac")
+                    }
                 }
             }
         }
