@@ -1,4 +1,4 @@
-package com.kdeonline.protocol.model
+package com.beamlink.protocol.model
 
 enum class ConnectionState(val label: String) {
     UNCONFIGURED("Not Configured"),
