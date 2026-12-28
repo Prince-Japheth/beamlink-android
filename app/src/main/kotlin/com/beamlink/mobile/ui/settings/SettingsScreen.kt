@@ -97,7 +97,7 @@ fun SettingsScreen(graph: AppGraph) {
             .fillMaxSize()
             .background(c.background)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 28.dp)
+            .padding(bottom = 104.dp)
     ) {
         AppleLargeTitleHeader(title = "Settings")
 
