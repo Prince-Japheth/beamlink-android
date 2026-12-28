@@ -71,9 +71,10 @@ class SyncEngine(
     private val deviceName: String,
     private val stagingDirectory: File,
     private val incomingDirectory: File,
-    private val maxTransferBytes: Long = ProtocolConstants.DEFAULT_MAX_TRANSFER_BYTES
+    private val maxTransferBytes: Long = ProtocolConstants.DEFAULT_MAX_TRANSFER_BYTES,
+    private val onDiagnostic: (String) -> Unit = {}
 ) {
-    private val client = SupabaseRealtimeClient(scope)
+    private val client = SupabaseRealtimeClient(scope, onLog = onDiagnostic)
     private val replayGuard = ReplayGuard()
     private val sender = ChunkStreamSender()
     private val receiver = ChunkStreamReceiver(stagingDirectory)
