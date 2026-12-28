@@ -1,0 +1,376 @@
+package com.kdeonline.realtime.engine
+
+import com.kdeonline.protocol.config.ProtocolConstants
+import com.kdeonline.protocol.config.SupabaseConfig
+import com.kdeonline.protocol.crypto.DerivedKeys
+import com.kdeonline.protocol.crypto.EnvelopeCipher
+import com.kdeonline.protocol.crypto.KeyDerivation
+import com.kdeonline.protocol.crypto.ReplayGuard
+import com.kdeonline.protocol.crypto.sha256Hex
+import com.kdeonline.protocol.model.ClipTextPayload
+import com.kdeonline.protocol.model.ConnectionState
+import com.kdeonline.protocol.model.ControlMessage
+import com.kdeonline.protocol.model.EncryptedChunkFrame
+import com.kdeonline.protocol.model.EncryptedEnvelope
+import com.kdeonline.protocol.model.HelloPayload
+import com.kdeonline.protocol.model.PairedDevice
+import com.kdeonline.protocol.model.PingPayload
+import com.kdeonline.protocol.model.PongPayload
+import com.kdeonline.protocol.model.TransferCancelPayload
+import com.kdeonline.protocol.model.TransferDirection
+import com.kdeonline.protocol.model.TransferKind
+import com.kdeonline.protocol.model.TransferRecord
+import com.kdeonline.protocol.model.WireJson
+import com.kdeonline.protocol.util.PathSanitizer
+import com.kdeonline.realtime.phoenix.RealtimeEvent
+import com.kdeonline.realtime.phoenix.SupabaseRealtimeClient
+import com.kdeonline.realtime.transfer.ChunkReceiveResult
+import com.kdeonline.realtime.transfer.ChunkStreamReceiver
+import com.kdeonline.realtime.transfer.ChunkStreamSender
+import com.kdeonline.realtime.transfer.CompletedIncomingTransfer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.encodeToJsonElement
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+sealed interface SyncEvent {
+    data class PingReceived(val from: String, val message: String) : SyncEvent
+    data class PongReceived(val from: String, val message: String) : SyncEvent
+    data class ClipboardTextReceived(
+        val from: String,
+        val text: String,
+        val hash: String,
+        val forceNotify: Boolean
+    ) : SyncEvent
+    data class TransferStarted(val record: TransferRecord) : SyncEvent
+    data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
+    data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
+    data class OutgoingCompleted(val id: String) : SyncEvent
+    data class TransferFailed(val id: String, val reason: String) : SyncEvent
+    data class StatusError(val message: String) : SyncEvent
+}
+
+class SyncEngine(
+    private val scope: CoroutineScope,
+    private val deviceId: String,
+    private val deviceName: String,
+    private val stagingDirectory: File,
+    private val incomingDirectory: File,
+    private val maxTransferBytes: Long = ProtocolConstants.DEFAULT_MAX_TRANSFER_BYTES
+) {
+    private val client = SupabaseRealtimeClient(scope)
+    private val replayGuard = ReplayGuard()
+    private val sender = ChunkStreamSender()
+    private val receiver = ChunkStreamReceiver(stagingDirectory)
+    private val peersMap = ConcurrentHashMap<String, PairedDevice>()
+
+    private val _connectionState = MutableStateFlow(ConnectionState.UNCONFIGURED)
+    val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    private val _peers = MutableStateFlow<List<PairedDevice>>(emptyList())
+    val peers: StateFlow<List<PairedDevice>> = _peers.asStateFlow()
+
+    private val _events = MutableSharedFlow<SyncEvent>(extraBufferCapacity = 128)
+    val events: SharedFlow<SyncEvent> = _events.asSharedFlow()
+
+    @Volatile private var derivedKeys: DerivedKeys? = null
+    private var collectorJob: Job? = null
+
+    fun start(config: SupabaseConfig, masterSecret: ByteArray?) {
+        if (!config.isConfigured) {
+            _connectionState.value = ConnectionState.UNCONFIGURED
+            return
+        }
+        if (masterSecret == null || masterSecret.size != 32) {
+            _connectionState.value = ConnectionState.UNPAIRED
+            return
+        }
+        val keys = KeyDerivation.derive(masterSecret)
+        derivedKeys = keys
+        replayGuard.reset()
+        peersMap.clear()
+        _peers.value = emptyList()
+        _connectionState.value = ConnectionState.CONNECTING
+
+        if (collectorJob == null) {
+            collectorJob = scope.launch {
+                client.events.collect { handleRealtimeEvent(it) }
+            }
+        }
+        client.start(config, keys.channelTopic, keys.presenceKey(deviceId))
+    }
+
+    fun stop() {
+        client.stop()
+        derivedKeys = null
+        peersMap.clear()
+        _peers.value = emptyList()
+        _connectionState.value = ConnectionState.UNPAIRED
+    }
+
+    fun reconnectIfNeeded() {
+        client.forceReconnectNow()
+    }
+
+    fun sendPing(message: String = "Ping from $deviceName"): Boolean {
+        return sendControl(ControlMessage.Ping(PingPayload(message = message)))
+    }
+
+    suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= ProtocolConstants.INLINE_TEXT_LIMIT_BYTES) {
+            val payload = ClipTextPayload(
+                text = text,
+                hash = sha256Hex(bytes),
+                originTs = System.currentTimeMillis(),
+                forceNotify = forceNotify
+            )
+            return sendControl(ControlMessage.ClipText(payload))
+        }
+        stagingDirectory.mkdirs()
+        val tmp = File(stagingDirectory, "text-${UUID.randomUUID()}.txt")
+        tmp.writeBytes(bytes)
+        return runCatching {
+            sendFile(
+                file = tmp,
+                kind = TransferKind.CLIPBOARD_TEXT_LARGE,
+                fileName = "clipboard.txt",
+                mimeType = "text/plain; charset=utf-8",
+                putInClipboard = true,
+                deleteWhenFinished = true
+            )
+            true
+        }.getOrElse {
+            tmp.delete()
+            _events.tryEmit(SyncEvent.StatusError("Failed to send large text: ${it.message}"))
+            false
+        }
+    }
+
+    suspend fun sendFile(
+        file: File,
+        kind: TransferKind,
+        fileName: String? = null,
+        mimeType: String,
+        putInClipboard: Boolean,
+        deleteWhenFinished: Boolean = false
+    ) {
+        val keys = derivedKeys ?: error("Not paired.")
+        val spec = ChunkStreamSender.prepareFile(
+            file = file,
+            kind = kind,
+            fileName = fileName,
+            mimeType = mimeType,
+            putInClipboard = putInClipboard,
+            deleteWhenFinished = deleteWhenFinished,
+            maxBytes = maxTransferBytes
+        )
+        _events.tryEmit(
+            SyncEvent.TransferStarted(
+                TransferRecord(
+                    id = spec.transferId,
+                    direction = TransferDirection.OUTGOING,
+                    kind = spec.kind,
+                    fileName = spec.fileName,
+                    mimeType = spec.mimeType,
+                    totalBytes = spec.totalBytes
+                )
+            )
+        )
+        try {
+            sender.send(
+                spec = spec,
+                keys = keys,
+                senderId = deviceId,
+                sendMessage = { msg -> sendControl(msg) },
+                sendChunk = { chunk ->
+                    client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, WireJson.encodeToJsonElement(chunk))
+                },
+                onProgress = { id, bytes, total ->
+                    _events.tryEmit(SyncEvent.TransferProgress(id, bytes, total))
+                }
+            )
+            _events.tryEmit(SyncEvent.OutgoingCompleted(spec.transferId))
+        } catch (t: Throwable) {
+            _events.tryEmit(SyncEvent.TransferFailed(spec.transferId, t.message ?: "Send failed"))
+            throw t
+        }
+    }
+
+    fun cancelTransfer(id: String, direction: TransferDirection) {
+        when (direction) {
+            TransferDirection.OUTGOING -> sender.cancelLocal(id)
+            TransferDirection.INCOMING -> receiver.cancel(id)
+        }
+        sendControl(ControlMessage.TransferCancel(TransferCancelPayload(transferId = id, reason = "Cancelled by user")))
+    }
+
+    private fun sendControl(message: ControlMessage): Boolean {
+        val keys = derivedKeys ?: return false
+        val plaintext = message.encodeToString().toByteArray(Charsets.UTF_8)
+        val envelope = EnvelopeCipher.sealEnvelope(plaintext, keys, senderId = deviceId)
+        return client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, WireJson.encodeToJsonElement(envelope))
+    }
+
+    private fun handleRealtimeEvent(event: RealtimeEvent) {
+        when (event) {
+            RealtimeEvent.Connected -> _connectionState.value = ConnectionState.CONNECTING
+            RealtimeEvent.Joined -> {
+                _connectionState.value = ConnectionState.CONNECTED
+                sendControl(
+                    ControlMessage.Hello(
+                        HelloPayload(
+                            deviceName = deviceName,
+                            platform = "android",
+                            replyExpected = true
+                        )
+                    )
+                )
+            }
+            is RealtimeEvent.Disconnected -> _connectionState.value = ConnectionState.RECONNECTING
+            is RealtimeEvent.Error -> _events.tryEmit(SyncEvent.StatusError(event.message))
+            is RealtimeEvent.PresenceChanged -> {
+                val keys = derivedKeys ?: return
+                val ownKey = keys.presenceKey(deviceId)
+                if (event.onlineKeys.any { it != ownKey } && peersMap.isEmpty()) {
+                    sendControl(
+                        ControlMessage.Hello(
+                            HelloPayload(
+                                deviceName = deviceName,
+                                platform = "android",
+                                replyExpected = true
+                            )
+                        )
+                    )
+                }
+            }
+            is RealtimeEvent.Broadcast -> {
+                when (event.event) {
+                    ProtocolConstants.EVENT_MESSAGE -> handleEnvelopeJson(event.payloadJson)
+                    ProtocolConstants.EVENT_CHUNK -> handleChunkJson(event.payloadJson)
+                }
+            }
+        }
+    }
+
+    private fun handleEnvelopeJson(json: String) {
+        val keys = derivedKeys ?: return
+        val envelope = runCatching { WireJson.decodeFromString(EncryptedEnvelope.serializer(), json) }.getOrNull() ?: return
+        if (envelope.sid == deviceId) return
+        if (!replayGuard.validateAndRecord(envelope.id, envelope.ts)) return
+
+        val plaintext = runCatching { EnvelopeCipher.openEnvelope(envelope, keys) }.getOrNull() ?: return
+        val message = runCatching { ControlMessage.decodeFromString(plaintext.toString(Charsets.UTF_8)) }.getOrNull() ?: return
+        val senderName = peersMap[envelope.sid]?.name ?: "Mac"
+
+        when (message) {
+            is ControlMessage.Hello -> {
+                val p = message.payload
+                peersMap[envelope.sid] = PairedDevice(
+                    id = envelope.sid,
+                    name = p.deviceName,
+                    platform = p.platform,
+                    appVersion = p.appVersion,
+                    capabilities = p.capabilities
+                )
+                _peers.value = peersMap.values.toList()
+                if (p.replyExpected) {
+                    sendControl(
+                        ControlMessage.Hello(
+                            HelloPayload(
+                                deviceName = deviceName,
+                                platform = "android",
+                                replyExpected = false
+                            )
+                        )
+                    )
+                }
+            }
+            is ControlMessage.Ping -> {
+                _events.tryEmit(SyncEvent.PingReceived(senderName, message.payload.message))
+                sendControl(ControlMessage.Pong(PongPayload(message = "Pong from $deviceName")))
+            }
+            is ControlMessage.Pong -> _events.tryEmit(SyncEvent.PongReceived(senderName, message.payload.message))
+            is ControlMessage.ClipText -> {
+                val c = message.payload
+                _events.tryEmit(SyncEvent.ClipboardTextReceived(senderName, c.text, c.hash, c.forceNotify))
+            }
+            is ControlMessage.TransferInit -> {
+                val init = message.payload
+                runCatching {
+                    receiver.beginTransfer(init, maxTransferBytes)
+                    _events.tryEmit(
+                        SyncEvent.TransferStarted(
+                            TransferRecord(
+                                id = init.transferId,
+                                direction = TransferDirection.INCOMING,
+                                kind = init.kind,
+                                fileName = PathSanitizer.sanitizeFileName(init.fileName),
+                                mimeType = init.mimeType,
+                                totalBytes = init.totalBytes
+                            )
+                        )
+                    )
+                }.onFailure { err ->
+                    _events.tryEmit(SyncEvent.TransferFailed(init.transferId, err.message ?: "Rejected"))
+                    sendControl(
+                        ControlMessage.TransferCancel(
+                            TransferCancelPayload(init.transferId, err.message ?: "Rejected")
+                        )
+                    )
+                }
+            }
+            is ControlMessage.TransferAck -> sender.handleAck(message.payload)
+            is ControlMessage.TransferComplete -> {
+                val id = message.payload.transferId
+                runCatching {
+                    val (completed, ack) = receiver.handleCompleteSignal(id, incomingDirectory)
+                    ack?.let { sendControl(ControlMessage.TransferAck(it)) }
+                    completed?.let { _events.tryEmit(SyncEvent.TransferCompleted(it, senderName)) }
+                }.onFailure { err ->
+                    _events.tryEmit(SyncEvent.TransferFailed(id, err.message ?: "Verify failed"))
+                }
+            }
+            is ControlMessage.TransferCancel -> {
+                sender.handleCancel(message.payload)
+                receiver.cancel(message.payload.transferId)
+                _events.tryEmit(SyncEvent.TransferFailed(message.payload.transferId, message.payload.reason))
+            }
+        }
+    }
+
+    private fun handleChunkJson(json: String) {
+        val keys = derivedKeys ?: return
+        val frame = runCatching { WireJson.decodeFromString(EncryptedChunkFrame.serializer(), json) }.getOrNull() ?: return
+        if (frame.sid == deviceId) return
+        if (!replayGuard.isTimestampFresh(frame.ts)) return
+
+        val rawBytes = runCatching { EnvelopeCipher.openChunk(frame, keys) }.getOrNull() ?: return
+        val senderName = peersMap[frame.sid]?.name ?: "Mac"
+
+        runCatching {
+            when (val res = receiver.appendChunk(frame.tid, frame.i, frame.t, rawBytes, incomingDirectory)) {
+                is ChunkReceiveResult.Progress -> {
+                    _events.tryEmit(SyncEvent.TransferProgress(res.transferId, res.receivedBytes, res.totalBytes))
+                    res.shouldAck?.let { sendControl(ControlMessage.TransferAck(it)) }
+                }
+                is ChunkReceiveResult.Completed -> {
+                    sendControl(ControlMessage.TransferAck(res.ack))
+                    _events.tryEmit(SyncEvent.TransferCompleted(res.transfer, senderName))
+                }
+                ChunkReceiveResult.Ignored -> Unit
+            }
+        }.onFailure { err ->
+            _events.tryEmit(SyncEvent.TransferFailed(frame.tid, err.message ?: "Chunk failed"))
+        }
+    }
+}
