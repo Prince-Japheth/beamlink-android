@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -66,11 +67,15 @@ class MediaStorageHelper(private val context: Context) {
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
-    fun saveToPublicStorage(source: File, fileName: String, mimeType: String): Uri? {
+    fun saveToPublicStorage(source: File, fileName: String, mimeType: String, customTreeUri: String = ""): Uri? {
+        val safeName = PathSanitizer.sanitizeFileName(fileName)
+        if (customTreeUri.isNotBlank()) {
+            val savedCustom = saveToCustomTree(source, safeName, mimeType, Uri.parse(customTreeUri))
+            if (savedCustom != null) return savedCustom
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return fileProviderUri(source)
         }
-        val safeName = PathSanitizer.sanitizeFileName(fileName)
         val isImage = mimeType.startsWith("image/")
         val isVideo = mimeType.startsWith("video/")
         val collection = when {
@@ -105,6 +110,17 @@ class MediaStorageHelper(private val context: Context) {
             resolver.delete(uri, null, null)
         }.getOrNull()
     }
+
+    private fun saveToCustomTree(source: File, fileName: String, mimeType: String, treeUri: Uri): Uri? = runCatching {
+        val docId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+        val resolver = context.contentResolver
+        val destUri = DocumentsContract.createDocument(resolver, parentUri, mimeType, fileName) ?: return null
+        resolver.openOutputStream(destUri)?.use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        } ?: error("Cannot open custom folder output stream.")
+        destUri
+    }.getOrNull()
 
     /** Evicts stale cache files older than 1 hour or keeping directory lean (<50 MB). */
     fun pruneCaches() {
