@@ -129,10 +129,20 @@ class ScreenShareManager(
         capturer.initialize(helper, context.applicationContext, src.capturerObserver)
 
         val (width, height) = targetCaptureSize()
-        capturer.startCapture(width, height, 30)
+        capturer.startCapture(width, height, 60)
 
         val track = factory.createVideoTrack("screen0", src)
-        pc.addTrack(track, listOf("beamlink-screen"))
+        val rtpSender = pc.addTrack(track, listOf("beamlink-screen"))
+        rtpSender?.parameters?.let { params ->
+            params.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+            params.encodings.firstOrNull()?.apply {
+                maxBitrateBps = 8_000_000
+                minBitrateBps = 1_500_000
+                maxFramerate = 60
+                scaleResolutionDownBy = 1.0
+            }
+            rtpSender.parameters = params
+        }
 
         val ctrlInit = DataChannel.Init().apply { ordered = true }
         val ctrlDc = pc.createDataChannel(CONTROL_CHANNEL_LABEL, ctrlInit)
@@ -334,6 +344,8 @@ class ScreenShareManager(
     private fun sendAudioPacket(data: ByteArray) {
         val dc = audioDataChannel ?: return
         if (dc.state() != DataChannel.State.OPEN) return
+        // Drop packet if buffer exceeds 64 KB to prevent memory bloat under stall.
+        if (dc.bufferedAmount() >= 64_000L) return
         dc.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
     }
 
@@ -344,7 +356,7 @@ class ScreenShareManager(
         wm?.defaultDisplay?.getRealMetrics(metrics)
         val srcW = metrics.widthPixels.coerceAtLeast(720)
         val srcH = metrics.heightPixels.coerceAtLeast(1280)
-        val maxSide = 1280
+        val maxSide = 1920
         val scale = (maxSide.toFloat() / maxOf(srcW, srcH).toFloat()).coerceAtMost(1f)
         val w = ((srcW * scale).toInt() and 1.inv()).coerceAtLeast(2)
         val h = ((srcH * scale).toInt() and 1.inv()).coerceAtLeast(2)
