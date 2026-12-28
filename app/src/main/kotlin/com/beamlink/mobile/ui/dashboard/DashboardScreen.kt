@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -29,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -216,9 +218,36 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 Text("Active Transfers", style = MaterialTheme.typography.titleSmall)
             }
             items(active, key = { it.id }) { record ->
+                val pct = (record.progress * 100f).toInt().coerceIn(0, 100)
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(record.fileName, style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(record.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${if (record.direction == com.beamlink.protocol.model.TransferDirection.OUTGOING) "Sending" else "Receiving"} • $pct%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    context.startService(
+                                        Intent(context, SyncForegroundService::class.java).apply {
+                                            action = SyncForegroundService.ACTION_CANCEL_TRANSFER
+                                            putExtra(SyncForegroundService.EXTRA_TRANSFER_ID, record.id)
+                                            putExtra(SyncForegroundService.EXTRA_DIRECTION, record.direction.name)
+                                        }
+                                    )
+                                }
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Cancel transfer")
+                            }
+                        }
                         LinearProgressIndicator(progress = { record.progress }, modifier = Modifier.fillMaxWidth())
                     }
                 }
