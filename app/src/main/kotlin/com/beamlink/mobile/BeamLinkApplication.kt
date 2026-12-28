@@ -8,6 +8,7 @@ import com.beamlink.androidcore.network.NetworkObserver
 import com.beamlink.androidcore.security.KeystoreSecretStore
 import com.beamlink.androidcore.security.SyncPreferences
 import com.beamlink.androidcore.storage.MediaStorageHelper
+import com.beamlink.mobile.screenshare.ScreenShareManager
 import com.beamlink.protocol.config.SupabaseConfig
 import com.beamlink.protocol.crypto.KeyDerivation
 import com.beamlink.protocol.crypto.PairingCode
@@ -48,6 +49,26 @@ class AppGraph(val app: Application) {
         incomingDirectory = storage.incomingDir,
         onDiagnostic = { msg -> android.util.Log.i("BeamLinkRT", msg) }
     )
+
+    val screenShare: ScreenShareManager by lazy {
+        ScreenShareManager(
+            context = app,
+            onOfferCreated = { offer -> engine.sendRtcOffer(offer) },
+            onAnswerCreated = { answer -> engine.sendRtcAnswer(answer) },
+            onIceCandidate = { ice -> engine.sendRtcIce(ice) },
+            onSessionStopped = { reason ->
+                _lastStatusMessage.value = reason ?: "Screen share stopped."
+            }
+        )
+    }
+
+    fun stopScreenShare() {
+        val stopPayload = screenShare.stop()
+        if (stopPayload != null) {
+            engine.sendScreenShareStop(stopPayload)
+        }
+        _lastStatusMessage.value = "Screen share stopped."
+    }
 
     val networkObserver = NetworkObserver(app) {
         engine.reconnectIfNeeded()
