@@ -45,7 +45,8 @@ class AppGraph(val app: Application) {
         deviceId = deviceId,
         deviceName = deviceName,
         stagingDirectory = storage.stagingDir,
-        incomingDirectory = storage.incomingDir
+        incomingDirectory = storage.incomingDir,
+        onDiagnostic = { msg -> android.util.Log.i("BeamLinkRT", msg) }
     )
 
     val networkObserver = NetworkObserver(app) {
