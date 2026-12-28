@@ -802,15 +802,51 @@ private fun openOrCopyRecent(context: Context, record: TransferRecord) {
     val rawUri = record.localUri
     if (!rawUri.isNullOrBlank()) {
         val uri = Uri.parse(rawUri)
-        val mime = record.mimeType.ifBlank { "*/*" }
+        val isApk = record.fileName.endsWith(".apk", ignoreCase = true) ||
+            record.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
+        val mime = if (isApk) "application/vnd.android.package-archive" else record.mimeType.ifBlank { "*/*" }
+
+        if (isApk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(context, "Allow BeamLink to install unknown apps, then tap again.", Toast.LENGTH_LONG).show()
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+            return
+        }
+
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching {
-            context.startActivity(Intent.createChooser(viewIntent, "Open ${record.fileName}"))
-        }.onFailure {
-            Toast.makeText(context, "No app found to open ${record.fileName}", Toast.LENGTH_SHORT).show()
+        val opened = runCatching {
+            if (isApk) {
+                context.startActivity(viewIntent)
+            } else {
+                context.startActivity(Intent.createChooser(viewIntent, "Open ${record.fileName}"))
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!opened) {
+            // Fall back to the Downloads folder so the user can always locate & tap the file directly.
+            val openedDownloads = runCatching {
+                context.startActivity(
+                    Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                true
+            }.getOrDefault(false)
+            Toast.makeText(
+                context,
+                if (openedDownloads) "Saved in Downloads/BeamLink" else "Saved as ${record.fileName}",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         return
     }
