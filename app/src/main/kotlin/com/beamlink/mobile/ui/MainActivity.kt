@@ -7,34 +7,36 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
 import com.beamlink.mobile.BeamLinkApplication
 import com.beamlink.mobile.BuildConfig
 import com.beamlink.mobile.R
 import com.beamlink.mobile.service.SyncForegroundService
+import com.beamlink.mobile.ui.components.AppleTabBar
+import com.beamlink.mobile.ui.components.AppleTabItem
 import com.beamlink.mobile.ui.dashboard.DashboardScreen
 import com.beamlink.mobile.ui.pairing.PairingScreen
 import com.beamlink.mobile.ui.settings.SettingsScreen
+import com.beamlink.mobile.ui.theme.AppleTheme
 import com.beamlink.mobile.ui.theme.BeamLinkTheme
 
 class MainActivity : ComponentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val graph = (application as BeamLinkApplication).appGraph
 
@@ -52,38 +54,34 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BeamLinkTheme {
+                val c = AppleTheme.colors
                 var tab by remember { mutableIntStateOf(0) }
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = tab == 0,
-                                onClick = { tab = 0 },
-                                icon = { Icon(painterResource(R.drawable.ic_sax_home), contentDescription = null) },
-                                label = { Text("Home") }
-                            )
-                            NavigationBarItem(
-                                selected = tab == 1,
-                                onClick = { tab = 1 },
-                                icon = { Icon(painterResource(R.drawable.ic_sax_scan), contentDescription = null) },
-                                label = { Text("Pair") }
-                            )
-                            NavigationBarItem(
-                                selected = tab == 2,
-                                onClick = { tab = 2 },
-                                icon = { Icon(painterResource(R.drawable.ic_sax_settings), contentDescription = null) },
-                                label = { Text("Settings") }
-                            )
-                        }
-                    }
-                ) { padding ->
-                    Box(modifier = Modifier.padding(padding)) {
+                val tabs = remember {
+                    listOf(
+                        AppleTabItem("Home", R.drawable.ic_sax_home),
+                        AppleTabItem("Pair", R.drawable.ic_sax_scan),
+                        AppleTabItem("Settings", R.drawable.ic_sax_settings)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(c.background)
+                        .statusBarsPadding()
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
                         when (tab) {
                             0 -> DashboardScreen(graph, onOpenPairing = { tab = 1 })
                             1 -> PairingScreen(graph)
                             else -> SettingsScreen(graph)
                         }
                     }
+                    AppleTabBar(
+                        items = tabs,
+                        selectedIndex = tab,
+                        onSelect = { tab = it }
+                    )
                 }
             }
         }
@@ -124,4 +122,3 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
