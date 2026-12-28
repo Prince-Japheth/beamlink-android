@@ -1,15 +1,15 @@
-package com.kdeonline.protocol.config
+package com.beamlink.protocol.config
 
 object ProtocolConstants {
     const val APP_VERSION = "1.0.0"
     const val PROTOCOL_VERSION = 1
-    const val PAIRING_PREFIX = "KDE1-"
-    const val HKDF_SALT = "kde-online-v1-salt"
-    const val TOPIC_INFO = "kdeonline/v1/channel-topic"
-    const val AEAD_KEY_INFO = "kdeonline/v1/aead-key"
-    const val MAC_KEY_INFO = "kdeonline/v1/mac-key"
-    const val EVENT_MESSAGE = "kde_msg"
-    const val EVENT_CHUNK = "kde_chunk"
+    const val PAIRING_PREFIX = "BL1-"
+    const val HKDF_SALT = "beamlink-v1-salt"
+    const val TOPIC_INFO = "beamlink/v1/channel-topic"
+    const val AEAD_KEY_INFO = "beamlink/v1/aead-key"
+    const val MAC_KEY_INFO = "beamlink/v1/mac-key"
+    const val EVENT_MESSAGE = "bl_msg"
+    const val EVENT_CHUNK = "bl_chunk"
     const val INLINE_TEXT_LIMIT_BYTES = 110_000
     const val CHUNK_SIZE_BYTES = 98_304 // 96 KB raw -> ~131 KB JSON frame
     const val CHUNK_PACE_MS = 30L
