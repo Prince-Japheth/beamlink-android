@@ -157,11 +157,11 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             graph.scope.launch(Dispatchers.IO) {
-                val staged = graph.storage.stageUri(uri)
-                if (staged != null) {
+                for (uri in uris) {
+                    val staged = graph.storage.stageUri(uri) ?: continue
                     val kind = if (staged.mimeType.startsWith("image/")) {
                         TransferKind.CLIPBOARD_IMAGE
                     } else {
@@ -173,7 +173,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                             kind = kind,
                             fileName = staged.fileName,
                             mimeType = staged.mimeType,
-                            putInClipboard = true,
+                            putInClipboard = uris.size == 1,
                             deleteWhenFinished = true
                         )
                     }.onFailure {
@@ -822,28 +822,51 @@ private fun openOrCopyRecent(context: Context, record: TransferRecord) {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val downloadsIntent = Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val samsungFilesIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                android.provider.DocumentsContract.buildRootUri(
+                    "com.android.externalstorage.documents",
+                    "primary"
+                ),
+                android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+            )
+            setPackage("com.sec.android.app.myfiles")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         val opened = runCatching {
             if (isApk) {
                 context.startActivity(viewIntent)
             } else {
-                context.startActivity(Intent.createChooser(viewIntent, "Open ${record.fileName}"))
+                val extras = mutableListOf<Intent>(downloadsIntent)
+                if (samsungFilesIntent.resolveActivity(context.packageManager) != null) {
+                    extras.add(samsungFilesIntent)
+                }
+                val chooser = Intent.createChooser(viewIntent, "Open ${record.fileName}").apply {
+                    putExtra(Intent.EXTRA_INITIAL_INTENTS, extras.toTypedArray())
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(chooser)
             }
             true
         }.getOrDefault(false)
 
         if (!opened) {
-            // Fall back to the Downloads folder so the user can always locate & tap the file directly.
-            val openedDownloads = runCatching {
+            val openedFiles = runCatching {
                 context.startActivity(
-                    Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (samsungFilesIntent.resolveActivity(context.packageManager) != null) {
+                        samsungFilesIntent
+                    } else {
+                        downloadsIntent
                     }
                 )
                 true
             }.getOrDefault(false)
             Toast.makeText(
                 context,
-                if (openedDownloads) "Saved in Downloads/BeamLink" else "Saved as ${record.fileName}",
+                if (openedFiles) "Saved in Downloads/BeamLink" else "Saved as ${record.fileName}",
                 Toast.LENGTH_SHORT
             ).show()
         }
