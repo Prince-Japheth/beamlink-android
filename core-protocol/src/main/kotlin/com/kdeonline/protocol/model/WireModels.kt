@@ -1,0 +1,151 @@
+package com.kdeonline.protocol.model
+
+import com.kdeonline.protocol.config.ProtocolConstants
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+@Serializable
+data class EncryptedEnvelope(
+    val v: Int,
+    val id: String,
+    val sid: String,
+    val ts: Long,
+    val n: String,
+    val ct: String
+)
+
+@Serializable
+data class EncryptedChunkFrame(
+    val v: Int,
+    val tid: String,
+    val sid: String,
+    val i: Int,
+    val t: Int,
+    val ts: Long,
+    val n: String,
+    val ct: String
+)
+
+@Serializable
+enum class TransferKind {
+    @SerialName("clipboard_image") CLIPBOARD_IMAGE,
+    @SerialName("clipboard_file") CLIPBOARD_FILE,
+    @SerialName("clipboard_text_large") CLIPBOARD_TEXT_LARGE,
+    @SerialName("share_media") SHARE_MEDIA,
+    @SerialName("share_file") SHARE_FILE
+}
+
+@Serializable
+data class HelloPayload(
+    val type: String = "hello",
+    val deviceName: String,
+    val platform: String,
+    val appVersion: String = ProtocolConstants.APP_VERSION,
+    val capabilities: List<String> = listOf("clipboard", "media", "ping", "share"),
+    val replyExpected: Boolean
+)
+
+@Serializable
+data class PingPayload(
+    val type: String = "ping",
+    val message: String = "Ping!"
+)
+
+@Serializable
+data class PongPayload(
+    val type: String = "pong",
+    val message: String = "Pong!"
+)
+
+@Serializable
+data class ClipTextPayload(
+    val type: String = "clip_text",
+    val text: String,
+    val hash: String,
+    val originTs: Long,
+    val forceNotify: Boolean = false
+)
+
+@Serializable
+data class TransferInitPayload(
+    val type: String = "transfer_init",
+    val transferId: String,
+    val kind: TransferKind,
+    val fileName: String,
+    val mimeType: String,
+    val totalBytes: Long,
+    val totalChunks: Int,
+    val chunkSize: Int = ProtocolConstants.CHUNK_SIZE_BYTES,
+    val sha256: String,
+    val putInClipboard: Boolean
+)
+
+@Serializable
+data class TransferAckPayload(
+    val type: String = "transfer_ack",
+    val transferId: String,
+    val receivedCount: Int,
+    val missingIndices: List<Int>
+)
+
+@Serializable
+data class TransferCompletePayload(
+    val type: String = "transfer_complete",
+    val transferId: String,
+    val sha256: String
+)
+
+@Serializable
+data class TransferCancelPayload(
+    val type: String = "transfer_cancel",
+    val transferId: String,
+    val reason: String
+)
+
+val WireJson: Json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+sealed interface ControlMessage {
+    data class Hello(val payload: HelloPayload) : ControlMessage
+    data class Ping(val payload: PingPayload) : ControlMessage
+    data class Pong(val payload: PongPayload) : ControlMessage
+    data class ClipText(val payload: ClipTextPayload) : ControlMessage
+    data class TransferInit(val payload: TransferInitPayload) : ControlMessage
+    data class TransferAck(val payload: TransferAckPayload) : ControlMessage
+    data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
+    data class TransferCancel(val payload: TransferCancelPayload) : ControlMessage
+
+    fun encodeToString(): String = when (this) {
+        is Hello -> WireJson.encodeToString(HelloPayload.serializer(), payload)
+        is Ping -> WireJson.encodeToString(PingPayload.serializer(), payload)
+        is Pong -> WireJson.encodeToString(PongPayload.serializer(), payload)
+        is ClipText -> WireJson.encodeToString(ClipTextPayload.serializer(), payload)
+        is TransferInit -> WireJson.encodeToString(TransferInitPayload.serializer(), payload)
+        is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
+        is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
+        is TransferCancel -> WireJson.encodeToString(TransferCancelPayload.serializer(), payload)
+    }
+
+    companion object {
+        fun decodeFromString(json: String): ControlMessage {
+            val type = WireJson.parseToJsonElement(json).jsonObject["type"]?.jsonPrimitive?.content
+                ?: error("Control message missing 'type' field.")
+            return when (type) {
+                "hello" -> Hello(WireJson.decodeFromString(HelloPayload.serializer(), json))
+                "ping" -> Ping(WireJson.decodeFromString(PingPayload.serializer(), json))
+                "pong" -> Pong(WireJson.decodeFromString(PongPayload.serializer(), json))
+                "clip_text" -> ClipText(WireJson.decodeFromString(ClipTextPayload.serializer(), json))
+                "transfer_init" -> TransferInit(WireJson.decodeFromString(TransferInitPayload.serializer(), json))
+                "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
+                "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
+                "transfer_cancel" -> TransferCancel(WireJson.decodeFromString(TransferCancelPayload.serializer(), json))
+                else -> error("Unknown control message type: $type")
+            }
+        }
+    }
+}
