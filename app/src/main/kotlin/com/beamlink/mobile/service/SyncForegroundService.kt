@@ -227,7 +227,7 @@ class SyncForegroundService : Service() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                        .setSmallIcon(R.drawable.ic_tile_clipboard)
+                        .setSmallIcon(R.drawable.ic_stat_beamlink)
                         .setContentTitle("${event.from} requested your clipboard")
                         .setContentText("Tap to send your latest clipboard")
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -374,7 +374,7 @@ class SyncForegroundService : Service() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     val liveNotification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                        .setSmallIcon(R.drawable.ic_tile_clipboard)
+                        .setSmallIcon(R.drawable.ic_stat_beamlink)
                         .setContentTitle("Mac Screen Live")
                         .setContentText("Tap to view your Mac screen")
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -403,7 +403,7 @@ class SyncForegroundService : Service() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                    .setSmallIcon(R.drawable.ic_tile_clipboard)
+                    .setSmallIcon(R.drawable.ic_stat_beamlink)
                     .setContentTitle("${event.from} requested your screen")
                     .setContentText("Tap to approve and start sharing")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -481,7 +481,7 @@ class SyncForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setSmallIcon(R.drawable.ic_stat_beamlink)
             .setContentTitle("BeamLink")
             .setContentText(statusText)
             .setOngoing(true)
@@ -607,7 +607,7 @@ class SyncForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setSmallIcon(R.drawable.ic_stat_beamlink)
             .setContentTitle("Ringing from $from")
             .setContentText(message)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -658,7 +658,7 @@ class SyncForegroundService : Service() {
         body: String,
         highPriority: Boolean,
         contentIntent: PendingIntent? = null,
-        smallIconRes: Int = R.drawable.ic_tile_clipboard
+        smallIconRes: Int = R.drawable.ic_stat_beamlink
     ) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
         val notification = NotificationCompat.Builder(this, channel)
