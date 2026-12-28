@@ -11,13 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.beamlink.mobile.BeamLinkApplication
@@ -64,13 +64,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(c.background)
                         .statusBarsPadding()
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         when (tab) {
                             0 -> DashboardScreen(graph, onOpenPairing = { tab = 1 })
                             1 -> PairingScreen(graph)
@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
                     AppleTabBar(
                         items = tabs,
                         selectedIndex = tab,
-                        onSelect = { tab = it }
+                        onSelect = { tab = it },
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
             }
