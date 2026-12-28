@@ -150,8 +150,8 @@ class ScreenShareManager(
             capturer.initialize(helper, context.applicationContext, src.capturerObserver)
 
             val (width, height) = targetCaptureSize()
-            Log.i(TAG, "Starting Android ScreenCapturer ${width}x${height}@60fps audio=$captureAudio")
-            capturer.startCapture(width, height, 60)
+            Log.i(TAG, "Starting Android ScreenCapturer ${width}x${height}@30fps audio=$captureAudio")
+            capturer.startCapture(width, height, 30)
 
             val track = factory.createVideoTrack("screen0", src)
             localVideoSender = pc.addTrack(track, listOf("beamlink-screen"))
@@ -502,7 +502,7 @@ class ScreenShareManager(
         }
         val srcW = rawW.coerceAtLeast(720)
         val srcH = rawH.coerceAtLeast(1280)
-        val maxSide = 1920
+        val maxSide = 1280
         val scale = (maxSide.toFloat() / maxOf(srcW, srcH).toFloat()).coerceAtMost(1f)
         val w = ((srcW * scale).toInt() and 1.inv()).coerceAtLeast(2)
         val h = ((srcH * scale).toInt() and 1.inv()).coerceAtLeast(2)
