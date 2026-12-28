@@ -487,8 +487,25 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             AppleSectionHeader("Clipboard")
             AppleGroupedSection {
                 AppleListRow(
-                    title = "Auto-Sync Clipboard",
+                    title = "Get Latest from Mac",
+                    subtitle = "Pull whatever you last copied on your Mac",
                     leading = { AppleIconBadge(R.drawable.ic_sax_clipboard_export, c.blue) },
+                    trailing = { AppleChevron() },
+                    onClick = {
+                        if (peers.isEmpty()) {
+                            Toast.makeText(context, "Connect your Mac first.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val ok = graph.engine.sendClipboardRequest()
+                            val msg = if (ok) "Requesting Mac clipboard..." else "Not connected."
+                            graph.setStatusMessage(msg)
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+                AppleListDivider(startIndent = 57.dp)
+                AppleListRow(
+                    title = "Auto-Sync Clipboard",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_clipboard_export, c.green) },
                     trailing = {
                         AppleSwitch(
                             checked = prefs.autoSyncEnabled,
