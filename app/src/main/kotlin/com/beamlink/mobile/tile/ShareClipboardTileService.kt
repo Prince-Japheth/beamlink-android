@@ -1,13 +1,13 @@
-package com.kdeonline.mobile.tile
+package com.beamlink.mobile.tile
 
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.kdeonline.mobile.KDEOnlineApplication
-import com.kdeonline.mobile.trampoline.ClipboardTrampolineActivity
-import com.kdeonline.protocol.model.ConnectionState
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.trampoline.ClipboardTrampolineActivity
+import com.beamlink.protocol.model.ConnectionState
 
 class ShareClipboardTileService : TileService() {
 
@@ -37,7 +37,7 @@ class ShareClipboardTileService : TileService() {
 
     private fun refreshTile() {
         val tile = qsTile ?: return
-        val app = application as? KDEOnlineApplication
+        val app = application as? BeamLinkApplication
         val state = app?.appGraph?.engine?.connectionState?.value
         val online = state == ConnectionState.CONNECTED
         tile.state = if (online) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
