@@ -169,6 +169,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     }
 
     val statusDotColor = when {
+        connectionState == ConnectionState.LOCAL -> c.green
         connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() -> c.green
         connectionState == ConnectionState.CONNECTED -> c.orange
         connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING -> c.orange
@@ -176,6 +177,8 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     }
 
     val statusSubtitle = when {
+        connectionState == ConnectionState.LOCAL ->
+            "Online • Direct Local LAN (No Internet)"
         connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() ->
             "Online • Encrypted Relay"
         connectionState == ConnectionState.CONNECTED ->
