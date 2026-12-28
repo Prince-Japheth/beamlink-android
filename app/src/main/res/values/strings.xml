@@ -3,5 +3,6 @@
     <string name="app_name">BeamLink</string>
     <string name="share_label">Send to Mac Clipboard</string>
     <string name="tile_label">Send Clipboard</string>
+    <string name="accessibility_description">Lets your paired Mac tap and scroll on your phone during a BeamLink screen share.</string>
 </resources>
 
