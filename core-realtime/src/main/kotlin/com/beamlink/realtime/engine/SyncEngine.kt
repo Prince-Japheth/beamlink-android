@@ -19,6 +19,7 @@ import com.beamlink.protocol.model.PongPayload
 import com.beamlink.protocol.model.RtcAnswerPayload
 import com.beamlink.protocol.model.RtcIcePayload
 import com.beamlink.protocol.model.RtcOfferPayload
+import com.beamlink.protocol.model.ScreenShareRequestPayload
 import com.beamlink.protocol.model.ScreenShareStopPayload
 import com.beamlink.protocol.model.TransferCancelPayload
 import com.beamlink.protocol.model.TransferDirection
@@ -70,6 +71,7 @@ sealed interface SyncEvent {
     data class RtcAnswerReceived(val from: String, val payload: RtcAnswerPayload) : SyncEvent
     data class RtcIceReceived(val from: String, val payload: RtcIcePayload) : SyncEvent
     data class ScreenShareStopped(val from: String, val payload: ScreenShareStopPayload) : SyncEvent
+    data class ScreenShareRequested(val from: String, val payload: ScreenShareRequestPayload) : SyncEvent
     data class StatusError(val message: String) : SyncEvent
 }
 
@@ -161,6 +163,8 @@ class SyncEngine(
     fun sendRtcAnswer(payload: RtcAnswerPayload): Boolean = sendControl(ControlMessage.RtcAnswer(payload))
     fun sendRtcIce(payload: RtcIcePayload): Boolean = sendControl(ControlMessage.RtcIce(payload))
     fun sendScreenShareStop(payload: ScreenShareStopPayload): Boolean = sendControl(ControlMessage.ScreenShareStop(payload))
+    fun sendScreenShareRequest(payload: ScreenShareRequestPayload = ScreenShareRequestPayload()): Boolean =
+        sendControl(ControlMessage.ScreenShareRequest(payload))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -390,6 +394,7 @@ class SyncEngine(
             is ControlMessage.RtcAnswer -> _events.tryEmit(SyncEvent.RtcAnswerReceived(senderName, message.payload))
             is ControlMessage.RtcIce -> _events.tryEmit(SyncEvent.RtcIceReceived(senderName, message.payload))
             is ControlMessage.ScreenShareStop -> _events.tryEmit(SyncEvent.ScreenShareStopped(senderName, message.payload))
+            is ControlMessage.ScreenShareRequest -> _events.tryEmit(SyncEvent.ScreenShareRequested(senderName, message.payload))
         }
     }
 
