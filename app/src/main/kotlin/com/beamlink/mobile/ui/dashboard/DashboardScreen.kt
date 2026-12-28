@@ -1,14 +1,18 @@
 package com.beamlink.mobile.ui.dashboard
 
 import android.app.StatusBarManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -259,10 +263,34 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 Text("Recent Activity", style = MaterialTheme.typography.titleSmall)
             }
             items(recent, key = { it.id }) { record ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                val hasFile = !record.localUri.isNullOrBlank()
+                val hasText = !record.textPreview.isNullOrBlank()
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = hasFile || hasText) {
+                            openOrCopyRecent(context, record)
+                        }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(record.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        if (!record.textPreview.isNullOrBlank()) {
+                        val meta = buildString {
+                            append(if (record.direction == com.beamlink.protocol.model.TransferDirection.OUTGOING) "Sent" else "Received")
+                            if (record.totalBytes > 0L) {
+                                append(" • ")
+                                append(formatSize(record.totalBytes))
+                            }
+                            when {
+                                hasFile -> append(" • Tap to open")
+                                hasText -> append(" • Tap to copy")
+                            }
+                        }
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (hasText) {
                             Text(
                                 text = record.textPreview.orEmpty().take(120),
                                 style = MaterialTheme.typography.bodySmall,
@@ -274,6 +302,36 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
     }
+}
+
+private fun openOrCopyRecent(context: Context, record: com.beamlink.protocol.model.TransferRecord) {
+    val rawUri = record.localUri
+    if (!rawUri.isNullOrBlank()) {
+        val uri = Uri.parse(rawUri)
+        val mime = record.mimeType.ifBlank { "*/*" }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(viewIntent, "Open ${record.fileName}"))
+        }.onFailure {
+            Toast.makeText(context, "No app found to open ${record.fileName}", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    val text = record.textPreview
+    if (!text.isNullOrBlank()) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        manager?.setPrimaryClip(ClipData.newPlainText("BeamLink", text))
+        Toast.makeText(context, "Copied text to clipboard", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1_024L -> "${bytes / 1_024L} KB"
+    else -> "$bytes B"
 }
 
 private fun requestAddQuickSettingsTile(context: Context) {
