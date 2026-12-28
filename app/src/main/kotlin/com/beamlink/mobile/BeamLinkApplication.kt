@@ -94,6 +94,14 @@ class AppGraph(val app: Application) {
     private val _lastStatusMessage = MutableStateFlow<String?>(null)
     val lastStatusMessage: StateFlow<String?> = _lastStatusMessage.asStateFlow()
 
+    private val _quickTileHintSeen = MutableStateFlow(secretStore.hasSeenQuickTileHint())
+    val quickTileHintSeen: StateFlow<Boolean> = _quickTileHintSeen.asStateFlow()
+
+    fun markQuickTileHintSeen() {
+        secretStore.setQuickTileHintSeen()
+        _quickTileHintSeen.value = true
+    }
+
     val fingerprint: String
         get() = _masterSecret.value?.let { runCatching { KeyDerivation.derive(it).fingerprint }.getOrNull() } ?: "--------"
 
