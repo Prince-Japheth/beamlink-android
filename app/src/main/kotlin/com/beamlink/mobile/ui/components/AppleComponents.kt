@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -53,9 +55,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.ui.theme.AppleTheme
+import kotlin.math.roundToInt
 
 @Composable
 fun AppleLargeTitleHeader(
@@ -105,6 +109,11 @@ fun AppleSectionFooter(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+private val CardShape12 = RoundedCornerShape(12.dp)
+private val BadgeShape7 = RoundedCornerShape(7.dp)
+private val DockOuterShape = RoundedCornerShape(30.dp)
+private val DockSlotShape = RoundedCornerShape(26.dp)
+
 @Composable
 fun AppleGroupedSection(
     modifier: Modifier = Modifier,
@@ -114,8 +123,7 @@ fun AppleGroupedSection(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AppleTheme.colors.card),
+            .background(AppleTheme.colors.card, CardShape12),
         content = content
     )
 }
@@ -139,8 +147,7 @@ fun AppleIconBadge(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(7.dp))
-            .background(backgroundColor),
+            .background(backgroundColor, BadgeShape7),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -390,6 +397,20 @@ fun AppleTabBar(
         else -> Color.White.copy(alpha = 0.72f)
     }
 
+    val density = LocalDensity.current
+    var innerWidthPx by remember { mutableFloatStateOf(0f) }
+    val count = items.size.coerceAtLeast(1)
+    val slotWidthPx = if (innerWidthPx > 0f) innerWidthPx / count else 0f
+    val slotWidthDp = with(density) { slotWidthPx.toDp() }
+    val lensXPx by animateDpAsState(
+        targetValue = slotWidthDp * selectedIndex,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "dockLensX"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -397,39 +418,27 @@ fun AppleTabBar(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .width(292.dp)
                 .height(60.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .border(0.5.dp, outerHairline, RoundedCornerShape(30.dp))
-                .background(dockFill)
-                .border(1.dp, rimColor, RoundedCornerShape(30.dp))
+                .background(dockFill, DockOuterShape)
+                .border(1.dp, rimColor, DockOuterShape)
+                .border(0.5.dp, outerHairline, DockOuterShape)
                 .padding(4.dp)
+                .onSizeChanged { innerWidthPx = it.width.toFloat() }
         ) {
-            val count = items.size.coerceAtLeast(1)
-            val slotWidth = maxWidth / count
-            val lensX by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
-                label = "dockLensX"
-            )
+            if (slotWidthDp > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(lensXPx.roundToPx(), 0) }
+                        .width(slotWidthDp)
+                        .fillMaxHeight()
+                        .background(activeLensFill, DockSlotShape)
+                        .border(0.75.dp, activeLensBorder, DockSlotShape)
+                )
+            }
 
-            // Sliding liquid active lens capsule (exact pixel match to each tab slot)
-            Box(
-                modifier = Modifier
-                    .offset(x = lensX)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(activeLensFill)
-                    .border(0.75.dp, activeLensBorder, RoundedCornerShape(26.dp))
-            )
-
-            // Tab items layered above the sliding lens, centered identically inside each slot
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -445,9 +454,8 @@ fun AppleTabBar(
                     )
                     Column(
                         modifier = Modifier
-                            .width(slotWidth)
+                            .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(26.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
