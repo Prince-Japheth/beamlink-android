@@ -39,7 +39,9 @@ class ShareReceiverActivity : Activity() {
 
     private suspend fun handleSingleSend(intent: Intent, graph: com.kdeonline.mobile.AppGraph) {
         val streamUri = getParcelableUri(intent, Intent.EXTRA_STREAM)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
         val mime = intent.type ?: "application/octet-stream"
 
         if (streamUri != null) {
