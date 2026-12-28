@@ -1,4 +1,4 @@
-package com.kdeonline.protocol.util
+package com.beamlink.protocol.util
 
 import java.io.File
 
