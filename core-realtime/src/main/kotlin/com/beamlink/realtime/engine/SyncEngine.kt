@@ -234,6 +234,13 @@ class SyncEngine(
             deleteWhenFinished = deleteWhenFinished,
             maxBytes = maxTransferBytes
         )
+        val requireLocal = spec.totalBytes >= ProtocolConstants.LOCAL_ONLY_THRESHOLD_BYTES
+        if (requireLocal && !localLan.isConnected) {
+            if (deleteWhenFinished) runCatching { file.delete() }
+            val msg = "Files 20 MB or larger must be sent over local Wi-Fi/hotspot (not online)."
+            _events.tryEmit(SyncEvent.TransferFailed(spec.transferId, msg))
+            error(msg)
+        }
         _events.tryEmit(
             SyncEvent.TransferStarted(
                 TransferRecord(
@@ -252,9 +259,19 @@ class SyncEngine(
                     spec = spec,
                     keys = keys,
                     senderId = deviceId,
-                    sendMessage = { msg -> sendControl(msg) },
+                    sendMessage = { msg ->
+                        val ok = sendControl(msg, localOnly = requireLocal)
+                        if (!ok && requireLocal) {
+                            error("Local connection lost while sending 20 MB+ file.")
+                        }
+                        ok
+                    },
                     sendChunk = { chunk ->
-                        sendChunkFrame(chunk)
+                        val ok = sendChunkFrame(chunk, localOnly = requireLocal)
+                        if (!ok && requireLocal) {
+                            error("Local connection lost while sending 20 MB+ file.")
+                        }
+                        ok
                     },
                     onProgress = { id, bytes, total ->
                         _events.tryEmit(SyncEvent.TransferProgress(id, bytes, total))
@@ -278,7 +295,7 @@ class SyncEngine(
         sendControl(ControlMessage.TransferCancel(TransferCancelPayload(transferId = id, reason = "Cancelled by user")))
     }
 
-    private fun sendControl(message: ControlMessage): Boolean {
+    private fun sendControl(message: ControlMessage, localOnly: Boolean = false): Boolean {
         val keys = derivedKeys ?: return false
         val plaintext = message.encodeToString().toByteArray(Charsets.UTF_8)
         val envelope = EnvelopeCipher.sealEnvelope(plaintext, keys, senderId = deviceId)
@@ -288,14 +305,16 @@ class SyncEngine(
             onDiagnostic("tx LAN msg")
             return true
         }
+        if (localOnly) return false
         return client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, json)
     }
 
-    private fun sendChunkFrame(chunk: EncryptedChunkFrame): Boolean {
+    private fun sendChunkFrame(chunk: EncryptedChunkFrame, localOnly: Boolean = false): Boolean {
         val json = WireJson.encodeToJsonElement(chunk)
         if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) {
             return true
         }
+        if (localOnly) return false
         return client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, json)
     }
 
