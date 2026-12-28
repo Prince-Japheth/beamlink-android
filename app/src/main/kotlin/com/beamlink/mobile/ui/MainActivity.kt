@@ -10,10 +10,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -24,9 +20,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
-import com.beamlink.mobile.BuildConfig
 import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.BuildConfig
+import com.beamlink.mobile.R
 import com.beamlink.mobile.service.SyncForegroundService
 import com.beamlink.mobile.ui.dashboard.DashboardScreen
 import com.beamlink.mobile.ui.pairing.PairingScreen
@@ -60,19 +58,19 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = tab == 0,
                                 onClick = { tab = 0 },
-                                icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                                icon = { Icon(painterResource(R.drawable.ic_sax_home), contentDescription = null) },
                                 label = { Text("Home") }
                             )
                             NavigationBarItem(
                                 selected = tab == 1,
                                 onClick = { tab = 1 },
-                                icon = { Icon(Icons.Default.QrCode2, contentDescription = null) },
+                                icon = { Icon(painterResource(R.drawable.ic_sax_scan), contentDescription = null) },
                                 label = { Text("Pair") }
                             )
                             NavigationBarItem(
                                 selected = tab == 2,
                                 onClick = { tab = 2 },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                icon = { Icon(painterResource(R.drawable.ic_sax_settings), contentDescription = null) },
                                 label = { Text("Settings") }
                             )
                         }
