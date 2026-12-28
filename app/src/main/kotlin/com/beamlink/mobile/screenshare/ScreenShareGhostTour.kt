@@ -1,5 +1,6 @@
 package com.beamlink.mobile.screenshare
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,20 +26,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Refined Apple-HIG-style onboarding sheet shown when opening the Mac screen viewer.
+ * Compact Apple-HIG-style onboarding card shown when opening the Mac screen viewer.
+ * Adapts to a 2-column grid in landscape so it never fills the full height.
  * Zero gradients, zero glows, zero shadows.
  */
 @Composable
 fun ScreenShareGhostTour(onDismiss: () -> Unit) {
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.56f))
+            .background(Color.Black.copy(alpha = 0.52f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -48,50 +53,65 @@ fun ScreenShareGhostTour(onDismiss: () -> Unit) {
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 390.dp)
-                .padding(horizontal = 24.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .widthIn(max = if (isLandscape) 460.dp else 360.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF1C1C1E))
-                .border(0.5.dp, Color(0xFF3A3A3C), RoundedCornerShape(24.dp))
+                .border(0.5.dp, Color(0xFF3A3A3C), RoundedCornerShape(20.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { }
                 )
-                .padding(horizontal = 24.dp, vertical = 22.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             Text(
                 text = "Control Your Mac",
                 color = Color.White,
-                fontSize = 21.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.3).sp
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = "Use touch gestures to navigate your desktop.",
+                text = "Touch gestures for navigating your desktop.",
                 color = Color(0xFF8E8E93),
-                fontSize = 13.sp,
-                lineHeight = 18.sp
+                fontSize = 12.sp
             )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
 
-            TourRow(symbol = "1", title = "Tap & Hold", detail = "Tap to click, press and hold for right-click.")
-            HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 10.dp))
-            TourRow(symbol = "2", title = "Zoom & Pan", detail = "Pinch anytime, or switch the floating button to Pan.")
-            HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 10.dp))
-            TourRow(symbol = "3", title = "Scroll Wheel", detail = "Slide the vertical strip on the right edge to scroll.")
-            HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 10.dp))
-            TourRow(symbol = "4", title = "Keyboard", detail = "Tap any Mac text field to open your keyboard.")
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TourRow(symbol = "1", title = "Tap & Hold", detail = "Click or right-click")
+                        TourRow(symbol = "3", title = "Scroll Wheel", detail = "Right-edge strip")
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TourRow(symbol = "2", title = "Zoom & Pan", detail = "Pinch or Pan FAB")
+                        TourRow(symbol = "4", title = "Keyboard", detail = "Tap any text field")
+                    }
+                }
+            } else {
+                TourRow(symbol = "1", title = "Tap & Hold", detail = "Tap to click, hold for right-click.")
+                HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 8.dp))
+                TourRow(symbol = "2", title = "Zoom & Pan", detail = "Pinch anytime, or switch the FAB to Pan.")
+                HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 8.dp))
+                TourRow(symbol = "3", title = "Scroll Wheel", detail = "Slide the right-edge strip to scroll.")
+                HorizontalDivider(thickness = 0.5.dp, color = Color(0xFF2C2C2E), modifier = Modifier.padding(vertical = 8.dp))
+                TourRow(symbol = "4", title = "Keyboard", detail = "Tap any Mac text field to type.")
+            }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
                     .background(Color(0xFF0A84FF))
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center
@@ -99,7 +119,7 @@ fun ScreenShareGhostTour(onDismiss: () -> Unit) {
                 Text(
                     text = "Continue",
                     color = Color.White,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -111,11 +131,11 @@ fun ScreenShareGhostTour(onDismiss: () -> Unit) {
 private fun TourRow(symbol: String, title: String, detail: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(24.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF0A84FF).copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
@@ -123,7 +143,7 @@ private fun TourRow(symbol: String, title: String, detail: String) {
             Text(
                 text = symbol,
                 color = Color(0xFF0A84FF),
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -131,14 +151,14 @@ private fun TourRow(symbol: String, title: String, detail: String) {
             Text(
                 text = title,
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = detail,
                 color = Color(0xFF8E8E93),
-                fontSize = 12.sp,
-                lineHeight = 16.sp
+                fontSize = 11.sp,
+                lineHeight = 14.sp
             )
         }
     }
