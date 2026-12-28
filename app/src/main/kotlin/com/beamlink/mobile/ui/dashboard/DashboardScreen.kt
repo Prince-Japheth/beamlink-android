@@ -35,8 +35,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.R
+import com.beamlink.mobile.screenshare.BeamLinkAccessibilityService
 import com.beamlink.mobile.screenshare.ScreenShareRole
 import com.beamlink.mobile.screenshare.ScreenShareService
 import com.beamlink.mobile.screenshare.ScreenShareViewerActivity
@@ -84,6 +92,17 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val recent by graph.recentTransfers.collectAsState()
     val lastMessage by graph.lastStatusMessage.collectAsState()
     val shareRole by graph.screenShare.role.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                touchControlEnabled = BeamLinkAccessibilityService.isEnabled
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val mediaProjectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -332,6 +351,18 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         )
                     }
                 }
+                AppleListDivider(startIndent = 57.dp)
+                AppleListRow(
+                    title = "Remote Touch Control",
+                    subtitle = if (touchControlEnabled) "Active" else "Off — Tap to enable",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_settings, if (touchControlEnabled) c.green else c.orange) },
+                    trailing = { AppleChevron() },
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }
+                )
             }
         }
 
