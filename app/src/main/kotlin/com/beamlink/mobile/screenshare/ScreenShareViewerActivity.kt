@@ -340,19 +340,6 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     if (activeTrack != null) {
                         val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
                         val (fillW, fillH) = coverVideoRect(viewSize, videoSize)
-                        // Uniform scale cap preserves exact video aspect ratio (zero stretching on zoom/pan).
-                        val maxNativeScale = if (baseW > 1f && baseH > 1f) {
-                            minOf(
-                                videoSize.width.toFloat() / baseW,
-                                videoSize.height.toFloat() / baseH
-                            ).coerceAtLeast(1f)
-                        } else {
-                            1f
-                        }
-                        val uniformDrawScale = zoomScale.coerceAtMost(maxNativeScale)
-                        val drawW = baseW * uniformDrawScale
-                        val drawH = baseH * uniformDrawScale
-                        val residualScale = if (uniformDrawScale > 0f) zoomScale / uniformDrawScale else 1f
                         WebRtcBlurredBackdrop(
                             track = activeTrack,
                             eglBase = graph.screenShare.eglBase,
@@ -365,12 +352,15 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = 0.24f))
                         )
+                        // Keep TextureView bounds at exact baseVideoRect (always <= viewport so Compose
+                        // NEVER clamps one axis and stretches the screen). All zoom/pan runs uniformly
+                        // on graphicsLayer while the underlying SurfaceTexture stays at native videoSize.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = residualScale
-                                    scaleY = residualScale
+                                    scaleX = zoomScale
+                                    scaleY = zoomScale
                                     translationX = panX
                                     translationY = panY
                                 },
@@ -379,8 +369,10 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             WebRtcTextureView(
                                 track = activeTrack,
                                 eglBase = graph.screenShare.eglBase,
-                                widthPx = drawW.toInt().coerceAtLeast(1),
-                                heightPx = drawH.toInt().coerceAtLeast(1),
+                                widthPx = baseW.toInt().coerceAtLeast(1),
+                                heightPx = baseH.toInt().coerceAtLeast(1),
+                                bufferWidthPx = videoSize.width.coerceAtLeast(1),
+                                bufferHeightPx = videoSize.height.coerceAtLeast(1),
                                 onFrameSize = { w, h ->
                                     if (w > 10 && h > 10 && (w != videoSize.width || h != videoSize.height)) {
                                         videoSize = IntSize(w, h)
@@ -873,6 +865,8 @@ private fun WebRtcTextureView(
     eglBase: EglBase,
     widthPx: Int,
     heightPx: Int,
+    bufferWidthPx: Int,
+    bufferHeightPx: Int,
     onFrameSize: (Int, Int) -> Unit
 ) {
     val eglRenderer = remember {
@@ -881,6 +875,7 @@ private fun WebRtcTextureView(
         }
     }
     var attachedTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var surfaceTextureRef by remember { mutableStateOf<SurfaceTexture?>(null) }
     val sizeCallback by rememberUpdatedState(onFrameSize)
 
     val sink = remember(eglRenderer) {
@@ -905,10 +900,16 @@ private fun WebRtcTextureView(
             TextureView(ctx).apply {
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                        surfaceTextureRef = surface
+                        if (bufferWidthPx > 10 && bufferHeightPx > 10) {
+                            surface.setDefaultBufferSize(bufferWidthPx, bufferHeightPx)
+                            eglRenderer.setLayoutAspectRatio(bufferWidthPx.toFloat() / bufferHeightPx.toFloat())
+                        }
                         eglRenderer.createEglSurface(surface)
                     }
                     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
                     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        surfaceTextureRef = null
                         eglRenderer.releaseEglSurface {}
                         return true
                     }
@@ -921,6 +922,10 @@ private fun WebRtcTextureView(
             if (lp == null || lp.width != widthPx || lp.height != heightPx) {
                 view.layoutParams = android.view.ViewGroup.LayoutParams(widthPx, heightPx)
             }
+            if (bufferWidthPx > 10 && bufferHeightPx > 10) {
+                surfaceTextureRef?.setDefaultBufferSize(bufferWidthPx, bufferHeightPx)
+                eglRenderer.setLayoutAspectRatio(bufferWidthPx.toFloat() / bufferHeightPx.toFloat())
+            }
             if (attachedTrack !== track) {
                 attachedTrack?.let { old -> runCatching { old.removeSink(sink) } }
                 track.addSink(sink)
@@ -931,6 +936,7 @@ private fun WebRtcTextureView(
 
     DisposableEffect(Unit) {
         onDispose {
+            surfaceTextureRef = null
             attachedTrack?.let { old -> runCatching { old.removeSink(sink) } }
             attachedTrack = null
             runCatching { eglRenderer.release() }
