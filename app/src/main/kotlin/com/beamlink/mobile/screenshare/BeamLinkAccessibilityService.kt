@@ -17,6 +17,8 @@ import com.beamlink.protocol.model.RemoteControlEvent
  */
 class BeamLinkAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var isSwipeInFlight = false
+    private var swipeUnlockRunnable: Runnable? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -27,6 +29,9 @@ class BeamLinkAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
+        swipeUnlockRunnable = null
+        isSwipeInFlight = false
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -44,21 +49,54 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     val x1 = (event.x.coerceIn(0.0, 1.0) * w).toFloat()
                     val y1 = (event.y.coerceIn(0.0, 1.0) * h).toFloat()
                     val path = Path().apply { moveTo(x1, y1) }
-                    val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 12L)
                     dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
                 }
                 "swipe" -> {
+                    // Drop overlapping swipes so rapid scroll events never queue a multi-second backlog.
+                    if (isSwipeInFlight) return@post
                     val (w, h) = displaySize()
                     val x1 = (event.x.coerceIn(0.0, 1.0) * w).toFloat()
                     val y1 = (event.y.coerceIn(0.0, 1.0) * h).toFloat()
                     val x2 = (event.x2.coerceIn(0.0, 1.0) * w).toFloat()
                     val y2 = (event.y2.coerceIn(0.0, 1.0) * h).toFloat()
+                    val durationMs = if (event.dx in 40.0..300.0) event.dx.toLong() else 90L
                     val path = Path().apply {
                         moveTo(x1, y1)
                         lineTo(x2, y2)
                     }
-                    val stroke = GestureDescription.StrokeDescription(path, 0L, 220L)
-                    dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+                    val unlock = Runnable {
+                        isSwipeInFlight = false
+                        swipeUnlockRunnable = null
+                    }
+                    isSwipeInFlight = true
+                    swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
+                    swipeUnlockRunnable = unlock
+                    mainHandler.postDelayed(unlock, 250L)
+
+                    val dispatched = dispatchGesture(
+                        GestureDescription.Builder().addStroke(stroke).build(),
+                        object : GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
+                                swipeUnlockRunnable = null
+                                isSwipeInFlight = false
+                            }
+
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
+                                swipeUnlockRunnable = null
+                                isSwipeInFlight = false
+                            }
+                        },
+                        null
+                    )
+                    if (!dispatched) {
+                        swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
+                        swipeUnlockRunnable = null
+                        isSwipeInFlight = false
+                    }
                 }
             }
         }
