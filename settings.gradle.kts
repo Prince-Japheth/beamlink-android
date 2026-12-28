@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KDEOnline"
+rootProject.name = "BeamLink"
 include(":core-protocol")
 include(":core-realtime")
 include(":core-android")
