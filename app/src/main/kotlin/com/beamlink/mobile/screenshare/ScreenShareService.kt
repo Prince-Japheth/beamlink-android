@@ -86,7 +86,7 @@ class ScreenShareService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setSmallIcon(R.drawable.ic_stat_screenshare)
             .setContentTitle("Sharing screen to Mac")
             .setContentText("WebRTC live stream + device audio")
             .setOngoing(true)
