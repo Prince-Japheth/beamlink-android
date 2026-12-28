@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.ui.dashboard
+package com.beamlink.mobile.ui.dashboard
 
 import android.app.StatusBarManager
 import android.content.ComponentName
@@ -42,13 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.kdeonline.mobile.AppGraph
-import com.kdeonline.mobile.R
-import com.kdeonline.mobile.service.SyncForegroundService
-import com.kdeonline.mobile.tile.ShareClipboardTileService
-import com.kdeonline.mobile.trampoline.ClipboardTrampolineActivity
-import com.kdeonline.protocol.model.ConnectionState
-import com.kdeonline.protocol.model.TransferKind
+import com.beamlink.mobile.AppGraph
+import com.beamlink.mobile.R
+import com.beamlink.mobile.service.SyncForegroundService
+import com.beamlink.mobile.tile.ShareClipboardTileService
+import com.beamlink.mobile.trampoline.ClipboardTrampolineActivity
+import com.beamlink.protocol.model.ConnectionState
+import com.beamlink.protocol.model.TransferKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -101,7 +101,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("KDE Online", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("BeamLink", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         text = when {
                             connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() ->
