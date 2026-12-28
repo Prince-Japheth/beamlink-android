@@ -1,13 +1,13 @@
-package com.kdeonline.mobile.trampoline
+package com.beamlink.mobile.trampoline
 
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import com.kdeonline.androidcore.clipboard.CapturedClipboard
-import com.kdeonline.mobile.KDEOnlineApplication
-import com.kdeonline.mobile.service.SyncForegroundService
-import com.kdeonline.protocol.model.TransferKind
+import com.beamlink.androidcore.clipboard.CapturedClipboard
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.service.SyncForegroundService
+import com.beamlink.protocol.model.TransferKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,7 +30,7 @@ class ClipboardTrampolineActivity : Activity() {
         if (!hasFocus || handled) return
         handled = true
 
-        val graph = (application as KDEOnlineApplication).appGraph
+        val graph = (application as BeamLinkApplication).appGraph
         graph.scope.launch(Dispatchers.IO) {
             val captured = graph.clipboardReader.capturePrimaryClip()
             when (captured) {
