@@ -89,6 +89,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        SyncForegroundService.clearAlertNotifications(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val graph = (application as BeamLinkApplication).appGraph
