@@ -1,6 +1,6 @@
-package com.kdeonline.protocol.crypto
+package com.beamlink.protocol.crypto
 
-import com.kdeonline.protocol.config.ProtocolConstants
+import com.beamlink.protocol.config.ProtocolConstants
 import kotlin.math.abs
 
 class ReplayGuard(
