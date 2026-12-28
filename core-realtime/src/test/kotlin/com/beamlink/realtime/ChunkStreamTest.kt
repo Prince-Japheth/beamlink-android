@@ -1,12 +1,12 @@
-package com.kdeonline.realtime
+package com.beamlink.realtime
 
-import com.kdeonline.protocol.crypto.EnvelopeCipher
-import com.kdeonline.protocol.crypto.KeyDerivation
-import com.kdeonline.protocol.model.TransferInitPayload
-import com.kdeonline.protocol.model.TransferKind
-import com.kdeonline.realtime.transfer.ChunkReceiveResult
-import com.kdeonline.realtime.transfer.ChunkStreamReceiver
-import com.kdeonline.realtime.transfer.ChunkStreamSender
+import com.beamlink.protocol.crypto.EnvelopeCipher
+import com.beamlink.protocol.crypto.KeyDerivation
+import com.beamlink.protocol.model.TransferInitPayload
+import com.beamlink.protocol.model.TransferKind
+import com.beamlink.realtime.transfer.ChunkReceiveResult
+import com.beamlink.realtime.transfer.ChunkStreamReceiver
+import com.beamlink.realtime.transfer.ChunkStreamSender
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
