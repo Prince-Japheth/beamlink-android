@@ -1,10 +1,10 @@
-package com.kdeonline.realtime.transfer
+package com.beamlink.realtime.transfer
 
-import com.kdeonline.protocol.config.ProtocolConstants
-import com.kdeonline.protocol.model.TransferAckPayload
-import com.kdeonline.protocol.model.TransferInitPayload
-import com.kdeonline.protocol.model.TransferKind
-import com.kdeonline.protocol.util.PathSanitizer
+import com.beamlink.protocol.config.ProtocolConstants
+import com.beamlink.protocol.model.TransferAckPayload
+import com.beamlink.protocol.model.TransferInitPayload
+import com.beamlink.protocol.model.TransferKind
+import com.beamlink.protocol.util.PathSanitizer
 import java.io.File
 import java.io.RandomAccessFile
 
