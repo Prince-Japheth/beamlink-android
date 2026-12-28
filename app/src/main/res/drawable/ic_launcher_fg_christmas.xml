@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Flat solid-color christmas BeamLink icon (zero gradients, zero glows, zero shadows) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+        <!-- Seasonal emblem -->
+        <path android:fillColor="#FFFCD34D" android:pathData="M40,15l2.1,6.9l6.9,2.1l-6.9,2.1l-2.1,6.9l-2.1,-6.9l-6.9,-2.1l6.9,-2.1z" />
+        <path android:fillColor="#FFFEF08A" android:pathData="M40,21.5a2.5,2.5 0,1 0,0 5a2.5,2.5 0,1 0,0 -5z" />
+        <path android:fillColor="#00000000" android:strokeColor="#FFE0F2FE" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M80,17v10M75,22h10M76.5,18.5l7,7M83.5,18.5l-7,7" />
+        <!-- Laptop screen -->
+        <path
+            android:fillColor="#FF163A52"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.6"
+            android:strokeLineJoin="round"
+            android:pathData="M26.2,39h25.6c1.77,0 3.2,1.43 3.2,3.2v17.6c0,1.77 -1.43,3.2 -3.2,3.2H26.2c-1.77,0 -3.2,-1.43 -3.2,-3.2V42.2C23,40.43 24.43,39 26.2,39z" />
+        <!-- Laptop base -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M18.75,67h40.5c1.24,0 2.25,1.01 2.25,2.25s-1.01,2.25 -2.25,2.25h-40.5c-1.24,0 -2.25,-1.01 -2.25,-2.25S17.51,67 18.75,67z" />
+        <!-- Smartphone -->
+        <path
+            android:fillColor="#FF163A52"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.6"
+            android:strokeLineJoin="round"
+            android:pathData="M73.2,33h13.6c2.32,0 4.2,1.88 4.2,4.2v31.1c0,2.32 -1.88,4.2 -4.2,4.2H73.2c-2.32,0 -4.2,-1.88 -4.2,-4.2V37.2C69,34.88 70.88,33 73.2,33z" />
+        <!-- Smartphone home bar -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M76.7,66.5h6.6c0.66,0 1.2,0.54 1.2,1.2s-0.54,1.2 -1.2,1.2h-6.6c-0.66,0 -1.2,-0.54 -1.2,-1.2S76.04,66.5 76.7,66.5z" />
+        <!-- Solid knockout behind arrows -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FF0F2A3D"
+            android:strokeWidth="7.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M42,47.5L65.5,47.5M60.5,42.5L65.5,47.5L60.5,52.5" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FF0F2A3D"
+            android:strokeWidth="7.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M68,56.5L44.5,56.5M49.5,51.5L44.5,56.5L49.5,61.5" />
+        <!-- Flat seasonal arrows -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FF7DD3FC"
+            android:strokeWidth="3.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M42,47.5L65.5,47.5M60.5,42.5L65.5,47.5L60.5,52.5" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FF7DD3FC"
+            android:strokeWidth="3.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M68,56.5L44.5,56.5M49.5,51.5L44.5,56.5L49.5,61.5" />
+    </group>
+</vector>
