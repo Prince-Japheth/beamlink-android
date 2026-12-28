@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.ui.settings
+package com.beamlink.mobile.ui.settings
 
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.kdeonline.mobile.AppGraph
-import com.kdeonline.mobile.service.BackgroundClipboardWatcher
+import com.beamlink.mobile.AppGraph
+import com.beamlink.mobile.service.BackgroundClipboardWatcher
 
 @Composable
 fun SettingsScreen(graph: AppGraph) {
@@ -106,8 +106,8 @@ fun SettingsScreen(graph: AppGraph) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "adb shell pm grant com.kdeonline.mobile android.permission.READ_LOGS\n" +
-                        "adb shell appops set com.kdeonline.mobile SYSTEM_ALERT_WINDOW allow",
+                    "adb shell pm grant com.beamlink.mobile android.permission.READ_LOGS\n" +
+                        "adb shell appops set com.beamlink.mobile SYSTEM_ALERT_WINDOW allow",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace
                 )
