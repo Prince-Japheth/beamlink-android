@@ -394,18 +394,18 @@ fun AppleTabBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(62.dp)
-                .clip(RoundedCornerShape(31.dp))
-                .border(0.5.dp, outerHairline, RoundedCornerShape(31.dp))
+                .width(292.dp)
+                .height(60.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .border(0.5.dp, outerHairline, RoundedCornerShape(30.dp))
                 .background(dockFill)
-                .border(1.dp, rimColor, RoundedCornerShape(31.dp))
-                .padding(5.dp)
+                .border(1.dp, rimColor, RoundedCornerShape(30.dp))
+                .padding(4.dp)
         ) {
             val count = items.size.coerceAtLeast(1)
             val slotWidth = maxWidth / count
@@ -418,7 +418,7 @@ fun AppleTabBar(
                 label = "dockLensX"
             )
 
-            // Sliding liquid active lens capsule
+            // Sliding liquid active lens capsule (exact pixel match to each tab slot)
             Box(
                 modifier = Modifier
                     .offset(x = lensX)
@@ -429,7 +429,7 @@ fun AppleTabBar(
                     .border(0.75.dp, activeLensBorder, RoundedCornerShape(26.dp))
             )
 
-            // Tab items layered above the sliding lens
+            // Tab items layered above the sliding lens, centered identically inside each slot
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -445,7 +445,7 @@ fun AppleTabBar(
                     )
                     Column(
                         modifier = Modifier
-                            .weight(1f)
+                            .width(slotWidth)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(26.dp))
                             .clickable(
@@ -453,7 +453,7 @@ fun AppleTabBar(
                                 indication = null
                             ) { onSelect(index) },
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
                         Icon(
                             painter = painterResource(item.iconRes),
@@ -461,11 +461,11 @@ fun AppleTabBar(
                             tint = tint,
                             modifier = Modifier.size(21.dp)
                         )
-                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = item.label,
                             color = tint,
                             fontSize = 10.sp,
+                            lineHeight = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1
                         )
