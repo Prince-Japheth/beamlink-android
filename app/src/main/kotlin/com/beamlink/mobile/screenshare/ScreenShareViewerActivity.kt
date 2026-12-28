@@ -340,12 +340,19 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     if (activeTrack != null) {
                         val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
                         val (fillW, fillH) = coverVideoRect(viewSize, videoSize)
-                        // Render TextureView at actual zoomed resolution (capped to native stream res)
-                        // so portrait Fill (3.5×) stays razor-sharp instead of upscaling a tiny 720x450 texture.
-                        val drawW = (baseW * zoomScale).coerceAtMost(videoSize.width.toFloat().coerceAtLeast(baseW))
-                        val drawH = (baseH * zoomScale).coerceAtMost(videoSize.height.toFloat().coerceAtLeast(baseH))
-                        val residualScaleX = if (drawW > 0f) (baseW * zoomScale) / drawW else 1f
-                        val residualScaleY = if (drawH > 0f) (baseH * zoomScale) / drawH else 1f
+                        // Uniform scale cap preserves exact video aspect ratio (zero stretching on zoom/pan).
+                        val maxNativeScale = if (baseW > 1f && baseH > 1f) {
+                            minOf(
+                                videoSize.width.toFloat() / baseW,
+                                videoSize.height.toFloat() / baseH
+                            ).coerceAtLeast(1f)
+                        } else {
+                            1f
+                        }
+                        val uniformDrawScale = zoomScale.coerceAtMost(maxNativeScale)
+                        val drawW = baseW * uniformDrawScale
+                        val drawH = baseH * uniformDrawScale
+                        val residualScale = if (uniformDrawScale > 0f) zoomScale / uniformDrawScale else 1f
                         WebRtcBlurredBackdrop(
                             track = activeTrack,
                             eglBase = graph.screenShare.eglBase,
@@ -362,8 +369,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = residualScaleX
-                                    scaleY = residualScaleY
+                                    scaleX = residualScale
+                                    scaleY = residualScale
                                     translationX = panX
                                     translationY = panY
                                 },
@@ -533,8 +540,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         }
                     }
 
-                    // Vertical mouse scroll wheel strip on the right edge (sends real CGEvent scroll to Mac)
-                    if (!showGhostTour) {
+                    // Vertical mouse scroll wheel strip on the right edge (hidden while Keys is open)
+                    if (!showGhostTour && !(showKeyboard && showControls)) {
                         MacScrollWheelStrip(
                             onScrollDelta = { dy ->
                                 graph.screenShare.sendControlEvent(
@@ -543,15 +550,12 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(
-                                    end = 10.dp,
-                                    bottom = if (showKeyboard && showControls) 96.dp else 0.dp
-                                )
+                                .padding(end = 10.dp)
                         )
                     }
 
-                    // Floating draggable Pan / Mouse FAB (flat circular button, outside the toolbar)
-                    if (!showGhostTour && viewSize.width > 1 && viewSize.height > 1) {
+                    // Floating draggable Pan / Mouse FAB (hidden while Keys is open)
+                    if (!showGhostTour && !(showKeyboard && showControls) && viewSize.width > 1 && viewSize.height > 1) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val fabSizePx = with(density) { 54.dp.toPx() }
                         val marginPx = with(density) { 18.dp.toPx() }
