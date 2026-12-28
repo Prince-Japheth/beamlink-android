@@ -1,6 +1,6 @@
-package com.kdeonline.protocol.crypto
+package com.beamlink.protocol.crypto
 
-import com.kdeonline.protocol.config.ProtocolConstants
+import com.beamlink.protocol.config.ProtocolConstants
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -59,7 +59,7 @@ object KeyDerivation {
         val fingerprint = sha256Hex(masterSecret).take(8).uppercase()
 
         return DerivedKeys(
-            channelTopic = "kdeonline-v1-$topicHex",
+            channelTopic = "beamlink-v1-$topicHex",
             encryptionKey = encBytes,
             authKey = macBytes,
             fingerprint = fingerprint
