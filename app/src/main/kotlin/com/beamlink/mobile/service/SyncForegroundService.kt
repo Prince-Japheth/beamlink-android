@@ -159,6 +159,12 @@ class SyncForegroundService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the background sync service alive even when swiped out of Recents
+        runCatching { start(applicationContext) }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         stopRinging()
         watcher?.stop()
@@ -639,8 +645,13 @@ class SyncForegroundService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            SyncForegroundService.start(context)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON" -> {
+                SyncForegroundService.start(context)
+            }
         }
     }
 }
