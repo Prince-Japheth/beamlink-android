@@ -1,10 +1,10 @@
-package com.kdeonline.androidcore.security
+package com.beamlink.androidcore.security
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import com.kdeonline.protocol.config.SupabaseConfig
+import com.beamlink.protocol.config.SupabaseConfig
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -121,8 +121,8 @@ class KeystoreSecretStore(context: Context) {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "kdeonline_master_wrap_key"
-        private const val PREFS_NAME = "kdeonline_secure_prefs"
+        private const val KEY_ALIAS = "beamlink_master_wrap_key"
+        private const val PREFS_NAME = "beamlink_secure_prefs"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_MASTER_SECRET = "master_secret_enc"
         private const val KEY_SUPABASE_URL = "supabase_url"
