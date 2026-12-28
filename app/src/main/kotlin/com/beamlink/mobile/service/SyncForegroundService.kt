@@ -378,8 +378,43 @@ class SyncForegroundService : Service() {
                 updateNotification(3002, notification)
                 graph.setStatusMessage("${event.from} requested your screen.")
             }
+            is SyncEvent.RemoteControlReceived -> handleRemoteControl(event.event)
             is SyncEvent.StatusError -> graph.setStatusMessage(event.message)
         }
+    }
+
+    private fun handleRemoteControl(event: com.beamlink.protocol.model.RemoteControlEvent) {
+        if (event.kind == "media") {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+            when (event.key?.lowercase()) {
+                "play_pause" -> dispatchMediaKey(audio, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                "next" -> dispatchMediaKey(audio, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+                "previous" -> dispatchMediaKey(audio, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                "volume_up" -> audio.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_RAISE,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+                "volume_down" -> audio.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_LOWER,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+                "mute" -> audio.adjustStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.ADJUST_TOGGLE_MUTE,
+                    android.media.AudioManager.FLAG_SHOW_UI
+                )
+            }
+            return
+        }
+        com.beamlink.mobile.screenshare.BeamLinkAccessibilityService.instance?.executeControlEvent(event)
+    }
+
+    private fun dispatchMediaKey(audio: android.media.AudioManager, keyCode: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0))
     }
 
     private fun startForegroundCompat(notification: Notification) {
