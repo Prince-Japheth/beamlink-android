@@ -98,6 +98,42 @@ fun SettingsScreen(graph: AppGraph) {
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Screen Share TURN Relay (Optional)", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Uses free STUN direct P2P by default. Add TURN credentials only if cellular networks block direct connections.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                var turnUrl by remember(prefs.turnUrl) { mutableStateOf(prefs.turnUrl) }
+                var turnUser by remember(prefs.turnUsername) { mutableStateOf(prefs.turnUsername) }
+                var turnPass by remember(prefs.turnPassword) { mutableStateOf(prefs.turnPassword) }
+                OutlinedTextField(
+                    value = turnUrl,
+                    onValueChange = { turnUrl = it; graph.updatePreferences(prefs.copy(turnUrl = it)) },
+                    label = { Text("TURN URL (turn:host:3478)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = turnUser,
+                    onValueChange = { turnUser = it; graph.updatePreferences(prefs.copy(turnUsername = it)) },
+                    label = { Text("TURN Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = turnPass,
+                    onValueChange = { turnPass = it; graph.updatePreferences(prefs.copy(turnPassword = it)) },
+                    label = { Text("TURN Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Background Android → Mac Auto-Sync (Optional)", style = MaterialTheme.typography.titleSmall)
                 Text(
