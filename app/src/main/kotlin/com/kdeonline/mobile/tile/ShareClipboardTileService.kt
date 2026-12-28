@@ -47,3 +47,4 @@ class ShareClipboardTileService : TileService() {
         tile.updateTile()
     }
 }
+

@@ -66,3 +66,4 @@ class BackgroundClipboardWatcher(
                 PackageManager.PERMISSION_GRANTED
     }
 }
+

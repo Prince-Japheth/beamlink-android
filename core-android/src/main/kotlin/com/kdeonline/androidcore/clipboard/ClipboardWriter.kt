@@ -39,3 +39,4 @@ class ClipboardWriter(
 
     fun isOwnRecentWrite(hash: String): Boolean = lastWrittenHash == hash
 }
+

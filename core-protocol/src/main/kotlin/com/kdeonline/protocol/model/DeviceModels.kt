@@ -51,3 +51,4 @@ data class TransferRecord(
             (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
         }
 }
+

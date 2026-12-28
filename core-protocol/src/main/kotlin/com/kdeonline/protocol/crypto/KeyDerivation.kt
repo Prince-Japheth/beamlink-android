@@ -138,3 +138,4 @@ fun String.hexToByteArray(): ByteArray {
 fun sha256Hex(bytes: ByteArray): String {
     return MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 }
+

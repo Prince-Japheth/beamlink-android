@@ -129,3 +129,4 @@ class KeystoreSecretStore(context: Context) {
         private const val KEY_SUPABASE_KEY = "supabase_key_enc"
     }
 }
+

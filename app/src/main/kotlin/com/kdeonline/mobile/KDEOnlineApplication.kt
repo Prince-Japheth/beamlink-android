@@ -153,3 +153,4 @@ class AppGraph(val app: Application) {
         _recentTransfers.value = (listOf(record) + _recentTransfers.value.filterNot { it.id == record.id }).take(15)
     }
 }
+

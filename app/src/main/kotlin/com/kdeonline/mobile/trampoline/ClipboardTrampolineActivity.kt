@@ -76,3 +76,4 @@ class ClipboardTrampolineActivity : Activity() {
         }
     }
 }
+

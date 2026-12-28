@@ -86,3 +86,4 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
 }
+

@@ -44,3 +44,4 @@ data class SupabaseConfig(
         return "wss://$host/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0"
     }
 }
+

@@ -271,3 +271,4 @@ private fun generateQrBitmap(content: String, size: Int): Bitmap? = runCatching 
     }
     bitmap
 }.getOrNull()
+

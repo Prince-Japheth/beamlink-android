@@ -25,3 +25,4 @@ fun KDEOnlineTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
+

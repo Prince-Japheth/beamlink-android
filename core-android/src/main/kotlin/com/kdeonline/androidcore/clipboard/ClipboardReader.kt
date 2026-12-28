@@ -48,3 +48,4 @@ class ClipboardReader(
         return CapturedClipboard.Empty
     }
 }
+
