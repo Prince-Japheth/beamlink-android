@@ -102,6 +102,16 @@ class AppGraph(val app: Application) {
         _quickTileHintSeen.value = true
     }
 
+    private val _setupChecklistDismissed = MutableStateFlow(secretStore.hasDismissedSetupChecklist())
+    val setupChecklistDismissed: StateFlow<Boolean> = _setupChecklistDismissed.asStateFlow()
+
+    fun dismissSetupChecklist() {
+        secretStore.setSetupChecklistDismissed()
+        secretStore.setQuickTileHintSeen()
+        _setupChecklistDismissed.value = true
+        _quickTileHintSeen.value = true
+    }
+
     val fingerprint: String
         get() = _masterSecret.value?.let { runCatching { KeyDerivation.derive(it).fingerprint }.getOrNull() } ?: "--------"
 
