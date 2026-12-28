@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.KDEOnline" parent="android:Theme.Material.NoActionBar" />
-    <style name="Theme.KDEOnline.Translucent" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.BeamLink" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.BeamLink.Translucent" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
