@@ -1,19 +1,12 @@
 package com.beamlink.mobile.ui.settings
 
 import android.provider.Settings
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,23 +14,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.AppGraph
+import com.beamlink.mobile.R
 import com.beamlink.mobile.service.BackgroundClipboardWatcher
+import com.beamlink.mobile.ui.components.AppleGroupedSection
+import com.beamlink.mobile.ui.components.AppleIconBadge
+import com.beamlink.mobile.ui.components.AppleLargeTitleHeader
+import com.beamlink.mobile.ui.components.AppleListDivider
+import com.beamlink.mobile.ui.components.AppleListRow
+import com.beamlink.mobile.ui.components.AppleSectionFooter
+import com.beamlink.mobile.ui.components.AppleSectionHeader
+import com.beamlink.mobile.ui.components.AppleSwitch
+import com.beamlink.mobile.ui.components.AppleTextFieldRow
+import com.beamlink.mobile.ui.theme.AppleTheme
 
 @Composable
 fun SettingsScreen(graph: AppGraph) {
     val context = LocalContext.current
+    val c = AppleTheme.colors
     val cfg by graph.supabaseConfig.collectAsState()
     val prefs by graph.preferences.collectAsState()
 
     var urlText by remember(cfg.supabaseUrl) { mutableStateOf(cfg.supabaseUrl) }
     var keyText by remember(cfg.publishableKey) { mutableStateOf(cfg.publishableKey) }
+    var turnUrl by remember(prefs.turnUrl) { mutableStateOf(prefs.turnUrl) }
+    var turnUser by remember(prefs.turnUsername) { mutableStateOf(prefs.turnUsername) }
+    var turnPass by remember(prefs.turnPassword) { mutableStateOf(prefs.turnPassword) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
 
     val hasReadLogs = BackgroundClipboardWatcher.hasReadLogs(context)
@@ -46,126 +53,142 @@ fun SettingsScreen(graph: AppGraph) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(c.background)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(bottom = 28.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.titleLarge)
+        AppleLargeTitleHeader(title = "Settings")
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Supabase Realtime Relay", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    label = { Text("Project URL (https://...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = keyText,
-                    onValueChange = { keyText = it },
-                    label = { Text("Publishable Key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(onClick = {
+        // Supabase Relay
+        AppleSectionHeader("Supabase Relay")
+        AppleGroupedSection {
+            AppleTextFieldRow(
+                label = "URL",
+                value = urlText,
+                onValueChange = { urlText = it },
+                placeholder = "https://...supabase.co"
+            )
+            AppleListDivider()
+            AppleTextFieldRow(
+                label = "Key",
+                value = keyText,
+                onValueChange = { keyText = it },
+                placeholder = "sb_publishable_...",
+                isPassword = true
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Save & Reconnect",
+                titleColor = c.blue,
+                onClick = {
                     val ok = graph.updateSupabaseConfig(urlText, keyText)
                     savedMsg = if (ok) "Saved & reconnecting." else "Invalid Supabase URL or key."
-                }) {
-                    Text("Save & Reconnect")
                 }
-                if (!savedMsg.isNullOrBlank()) {
-                    Text(savedMsg.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                }
-            }
+            )
+        }
+        if (!savedMsg.isNullOrBlank()) {
+            AppleSectionFooter(savedMsg.orEmpty())
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Sync Preferences", style = MaterialTheme.typography.titleSmall)
-                ToggleRow("Auto-sync clipboard", prefs.autoSyncEnabled) {
-                    graph.updatePreferences(prefs.copy(autoSyncEnabled = it))
+        // Clipboard & Media
+        AppleSectionHeader("Clipboard & Media")
+        AppleGroupedSection {
+            AppleListRow(
+                title = "Auto-Sync Clipboard",
+                leading = { AppleIconBadge(R.drawable.ic_sax_clipboard_export, c.blue) },
+                trailing = {
+                    AppleSwitch(
+                        checked = prefs.autoSyncEnabled,
+                        onCheckedChange = { graph.updatePreferences(prefs.copy(autoSyncEnabled = it)) }
+                    )
                 }
-                ToggleRow("Sync text", prefs.syncText) {
-                    graph.updatePreferences(prefs.copy(syncText = it))
+            )
+            AppleListDivider(startIndent = 57.dp)
+            AppleListRow(
+                title = "Sync Text",
+                leading = { AppleIconBadge(R.drawable.ic_sax_home, c.orange) },
+                trailing = {
+                    AppleSwitch(
+                        checked = prefs.syncText,
+                        onCheckedChange = { graph.updatePreferences(prefs.copy(syncText = it)) }
+                    )
                 }
-                ToggleRow("Auto-save received media to Gallery/Downloads", prefs.autoSaveToMediaStore) {
-                    graph.updatePreferences(prefs.copy(autoSaveToMediaStore = it))
+            )
+            AppleListDivider(startIndent = 57.dp)
+            AppleListRow(
+                title = "Save Media to Gallery",
+                leading = { AppleIconBadge(R.drawable.ic_sax_document_upload, c.green) },
+                trailing = {
+                    AppleSwitch(
+                        checked = prefs.autoSaveToMediaStore,
+                        onCheckedChange = { graph.updatePreferences(prefs.copy(autoSaveToMediaStore = it)) }
+                    )
                 }
-            }
+            )
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Screen Share TURN Relay (Optional)", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Uses free STUN direct P2P by default. Add TURN credentials only if cellular networks block direct connections.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                var turnUrl by remember(prefs.turnUrl) { mutableStateOf(prefs.turnUrl) }
-                var turnUser by remember(prefs.turnUsername) { mutableStateOf(prefs.turnUsername) }
-                var turnPass by remember(prefs.turnPassword) { mutableStateOf(prefs.turnPassword) }
-                OutlinedTextField(
-                    value = turnUrl,
-                    onValueChange = { turnUrl = it; graph.updatePreferences(prefs.copy(turnUrl = it)) },
-                    label = { Text("TURN URL (turn:host:3478)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = turnUser,
-                    onValueChange = { turnUser = it; graph.updatePreferences(prefs.copy(turnUsername = it)) },
-                    label = { Text("TURN Username") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = turnPass,
-                    onValueChange = { turnPass = it; graph.updatePreferences(prefs.copy(turnPassword = it)) },
-                    label = { Text("TURN Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        // Screen Share TURN Relay (Optional)
+        AppleSectionHeader("Screen Share Relay (Optional)")
+        AppleGroupedSection {
+            AppleTextFieldRow(
+                label = "TURN URL",
+                value = turnUrl,
+                onValueChange = { turnUrl = it; graph.updatePreferences(prefs.copy(turnUrl = it)) },
+                placeholder = "turn:host:3478"
+            )
+            AppleListDivider()
+            AppleTextFieldRow(
+                label = "Username",
+                value = turnUser,
+                onValueChange = { turnUser = it; graph.updatePreferences(prefs.copy(turnUsername = it)) },
+                placeholder = "Optional"
+            )
+            AppleListDivider()
+            AppleTextFieldRow(
+                label = "Password",
+                value = turnPass,
+                onValueChange = { turnPass = it; graph.updatePreferences(prefs.copy(turnPassword = it)) },
+                placeholder = "Optional",
+                isPassword = true
+            )
         }
+        AppleSectionFooter("Direct peer-to-peer STUN is used by default. Add TURN credentials only if cellular networks block direct connections.")
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Background Android → Mac Auto-Sync (Optional)", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Android 15 restricts background clipboard reads. By default use the Quick Settings tile or Share sheet. For experimental unattended background sync (same as KDE Connect), run via ADB:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "adb shell pm grant com.beamlink.mobile android.permission.READ_LOGS\n" +
-                        "adb shell appops set com.beamlink.mobile SYSTEM_ALERT_WINDOW allow",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    "Status: READ_LOGS=${if (hasReadLogs) "granted" else "off"} • Overlay=${if (hasOverlay) "granted" else "off"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        // Background Sync Permissions
+        AppleSectionHeader("Background Clipboard")
+        AppleGroupedSection {
+            AppleListRow(
+                title = "READ_LOGS",
+                trailing = {
+                    Text(
+                        text = if (hasReadLogs) "Granted" else "Off",
+                        color = if (hasReadLogs) c.green else c.secondaryLabel,
+                        fontSize = 15.sp
+                    )
+                }
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Display Over Apps",
+                trailing = {
+                    Text(
+                        text = if (hasOverlay) "Granted" else "Off",
+                        color = if (hasOverlay) c.green else c.secondaryLabel,
+                        fontSize = 15.sp
+                    )
+                }
+            )
         }
+        AppleSectionFooter(
+            "Android 15 restricts background clipboard reads. For unattended sync via ADB, run:"
+        )
+        Text(
+            text = "adb shell pm grant com.beamlink.mobile android.permission.READ_LOGS\n" +
+                "adb shell appops set com.beamlink.mobile SYSTEM_ALERT_WINDOW allow",
+            color = c.tertiaryLabel,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
+        )
     }
 }
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
