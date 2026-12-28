@@ -201,14 +201,6 @@ class SyncForegroundService : Service() {
                         )
                     )
                     graph.setStatusMessage("Copied text from ${event.from}.")
-                    if (event.forceNotify) {
-                        showAlertNotification(
-                            id = NOTIFICATION_ID_CLIP,
-                            title = "Clipboard from ${event.from}",
-                            body = event.text.take(120),
-                            highPriority = false
-                        )
-                    }
                 }
             }
             is SyncEvent.ClipboardRequested -> {
