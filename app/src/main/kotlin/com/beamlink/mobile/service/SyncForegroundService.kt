@@ -211,6 +211,32 @@ class SyncForegroundService : Service() {
                     }
                 }
             }
+            is SyncEvent.ClipboardRequested -> {
+                // Launch the brief translucent trampoline so Android 15 grants clipboard focus
+                // (required for both text and Samsung One UI screenshot URIs).
+                graph.setStatusMessage("${event.from} requested your clipboard...")
+                val intent = Intent(this, ClipboardTrampolineActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                val launched = runCatching { startActivity(intent); true }.getOrDefault(false)
+                if (!launched) {
+                    val pi = PendingIntent.getActivity(
+                        this,
+                        3009,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                        .setSmallIcon(R.drawable.ic_tile_clipboard)
+                        .setContentTitle("${event.from} requested your clipboard")
+                        .setContentText("Tap to send your latest clipboard")
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .setContentIntent(pi)
+                        .build()
+                    updateNotification(3009, notification)
+                }
+            }
             is SyncEvent.TransferStarted -> {
                 graph.upsertActiveTransfer(event.record)
                 showProgressNotification(event.record, 0L)
