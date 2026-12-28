@@ -283,28 +283,25 @@ class SyncEngine(
         val plaintext = message.encodeToString().toByteArray(Charsets.UTF_8)
         val envelope = EnvelopeCipher.sealEnvelope(plaintext, keys, senderId = deviceId)
         val json = WireJson.encodeToJsonElement(envelope)
-        if (isCloudJoined) {
-            if (client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, json)) return true
-            if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) return true
-            return false
+        // Prefer direct E2EE local LAN whenever available (sub-2ms, immune to half-open cloud sockets).
+        if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) {
+            onDiagnostic("tx LAN msg")
+            return true
         }
-        if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) return true
         return client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, json)
     }
 
     private fun sendChunkFrame(chunk: EncryptedChunkFrame): Boolean {
         val json = WireJson.encodeToJsonElement(chunk)
-        if (isCloudJoined) {
-            if (client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, json)) return true
-            if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) return true
-            return false
+        if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) {
+            return true
         }
-        if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) return true
         return client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, json)
     }
 
     private fun updateEffectiveConnectionState() {
         _connectionState.value = when {
+            isLanConnected && !isCloudJoined -> ConnectionState.LOCAL
             isCloudJoined -> ConnectionState.CONNECTED
             isLanConnected -> ConnectionState.LOCAL
             else -> lastCloudState
