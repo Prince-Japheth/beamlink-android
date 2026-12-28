@@ -27,6 +27,8 @@ import com.beamlink.protocol.model.TransferKind
 import com.beamlink.protocol.model.TransferRecord
 import com.beamlink.protocol.model.WireJson
 import com.beamlink.protocol.util.PathSanitizer
+import com.beamlink.realtime.lan.LocalLanEvent
+import com.beamlink.realtime.lan.LocalLanTransport
 import com.beamlink.realtime.phoenix.RealtimeEvent
 import com.beamlink.realtime.phoenix.SupabaseRealtimeClient
 import com.beamlink.realtime.transfer.ChunkReceiveResult
@@ -85,6 +87,7 @@ class SyncEngine(
     private val onDiagnostic: (String) -> Unit = {}
 ) {
     private val client = SupabaseRealtimeClient(scope, onLog = onDiagnostic)
+    private val localLan = LocalLanTransport(scope, deviceId)
     private val replayGuard = ReplayGuard()
     private val sender = ChunkStreamSender()
     private val receiver = ChunkStreamReceiver(stagingDirectory)
@@ -100,7 +103,11 @@ class SyncEngine(
     val events: SharedFlow<SyncEvent> = _events.asSharedFlow()
 
     @Volatile private var derivedKeys: DerivedKeys? = null
+    @Volatile private var isCloudJoined = false
+    @Volatile private var isLanConnected = false
+    @Volatile private var lastCloudState = ConnectionState.UNCONFIGURED
     private var collectorJob: Job? = null
+    private var lanCollectorJob: Job? = null
     private var watchdogJob: Job? = null
     private val sendMutex = Mutex()
 
@@ -118,11 +125,18 @@ class SyncEngine(
         replayGuard.reset()
         peersMap.clear()
         _peers.value = emptyList()
-        _connectionState.value = ConnectionState.CONNECTING
+        isCloudJoined = false
+        lastCloudState = ConnectionState.CONNECTING
+        updateEffectiveConnectionState()
 
         if (collectorJob == null) {
             collectorJob = scope.launch {
                 client.events.collect { handleRealtimeEvent(it) }
+            }
+        }
+        if (lanCollectorJob == null) {
+            lanCollectorJob = scope.launch {
+                localLan.events.collect { handleLanEvent(it) }
             }
         }
         if (watchdogJob == null) {
@@ -138,12 +152,17 @@ class SyncEngine(
                 }
             }
         }
+        localLan.start(keys.channelTopic)
         client.start(config, keys.channelTopic, keys.presenceKey(deviceId))
     }
 
     fun stop() {
         watchdogJob?.cancel()
         watchdogJob = null
+        localLan.stop()
+        isLanConnected = false
+        isCloudJoined = false
+        lastCloudState = ConnectionState.UNPAIRED
         client.stop()
         derivedKeys = null
         peersMap.clear()
@@ -235,7 +254,7 @@ class SyncEngine(
                     senderId = deviceId,
                     sendMessage = { msg -> sendControl(msg) },
                     sendChunk = { chunk ->
-                        client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, WireJson.encodeToJsonElement(chunk))
+                        sendChunkFrame(chunk)
                     },
                     onProgress = { id, bytes, total ->
                         _events.tryEmit(SyncEvent.TransferProgress(id, bytes, total))
@@ -263,14 +282,41 @@ class SyncEngine(
         val keys = derivedKeys ?: return false
         val plaintext = message.encodeToString().toByteArray(Charsets.UTF_8)
         val envelope = EnvelopeCipher.sealEnvelope(plaintext, keys, senderId = deviceId)
-        return client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, WireJson.encodeToJsonElement(envelope))
+        val json = WireJson.encodeToJsonElement(envelope)
+        if (isCloudJoined) {
+            if (client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, json)) return true
+            if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) return true
+            return false
+        }
+        if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) return true
+        return client.sendBroadcast(ProtocolConstants.EVENT_MESSAGE, json)
     }
 
-    private fun handleRealtimeEvent(event: RealtimeEvent) {
+    private fun sendChunkFrame(chunk: EncryptedChunkFrame): Boolean {
+        val json = WireJson.encodeToJsonElement(chunk)
+        if (isCloudJoined) {
+            if (client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, json)) return true
+            if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) return true
+            return false
+        }
+        if (localLan.send(ProtocolConstants.EVENT_CHUNK, json.toString())) return true
+        return client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, json)
+    }
+
+    private fun updateEffectiveConnectionState() {
+        _connectionState.value = when {
+            isCloudJoined -> ConnectionState.CONNECTED
+            isLanConnected -> ConnectionState.LOCAL
+            else -> lastCloudState
+        }
+    }
+
+    private fun handleLanEvent(event: LocalLanEvent) {
         when (event) {
-            RealtimeEvent.Connected -> _connectionState.value = ConnectionState.CONNECTING
-            RealtimeEvent.Joined -> {
-                _connectionState.value = ConnectionState.CONNECTED
+            is LocalLanEvent.PeerConnected -> {
+                isLanConnected = true
+                updateEffectiveConnectionState()
+                onDiagnostic("local LAN connected: ${event.remoteId}")
                 sendControl(
                     ControlMessage.Hello(
                         HelloPayload(
@@ -281,7 +327,45 @@ class SyncEngine(
                     )
                 )
             }
-            is RealtimeEvent.Disconnected -> _connectionState.value = ConnectionState.RECONNECTING
+            is LocalLanEvent.PeerDisconnected -> {
+                isLanConnected = localLan.isConnected
+                updateEffectiveConnectionState()
+                onDiagnostic("local LAN disconnected: ${event.remoteId}")
+            }
+            is LocalLanEvent.Frame -> {
+                when (event.event) {
+                    ProtocolConstants.EVENT_MESSAGE -> handleEnvelopeJson(event.payloadJson)
+                    ProtocolConstants.EVENT_CHUNK -> handleChunkJson(event.payloadJson)
+                }
+            }
+        }
+    }
+
+    private fun handleRealtimeEvent(event: RealtimeEvent) {
+        when (event) {
+            RealtimeEvent.Connected -> {
+                lastCloudState = ConnectionState.CONNECTING
+                updateEffectiveConnectionState()
+            }
+            RealtimeEvent.Joined -> {
+                isCloudJoined = true
+                lastCloudState = ConnectionState.CONNECTED
+                updateEffectiveConnectionState()
+                sendControl(
+                    ControlMessage.Hello(
+                        HelloPayload(
+                            deviceName = deviceName,
+                            platform = "android",
+                            replyExpected = true
+                        )
+                    )
+                )
+            }
+            is RealtimeEvent.Disconnected -> {
+                isCloudJoined = false
+                lastCloudState = ConnectionState.RECONNECTING
+                updateEffectiveConnectionState()
+            }
             is RealtimeEvent.Error -> _events.tryEmit(SyncEvent.StatusError(event.message))
             is RealtimeEvent.PresenceChanged -> {
                 val keys = derivedKeys ?: return
