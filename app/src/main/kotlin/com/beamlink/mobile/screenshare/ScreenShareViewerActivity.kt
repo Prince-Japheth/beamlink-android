@@ -11,11 +11,13 @@ import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,9 +28,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -60,10 +65,12 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -82,7 +89,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 private const val MIN_ZOOM = 1f
-private const val MAX_ZOOM = 4f
+private const val MAX_ZOOM = 5f
 private const val LONG_PRESS_MS = 450L
 
 class ScreenShareViewerActivity : ComponentActivity() {
@@ -122,6 +129,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var panX by remember { mutableFloatStateOf(0f) }
                 var panY by remember { mutableFloatStateOf(0f) }
                 var sawViewing by remember { mutableStateOf(role == ScreenShareRole.VIEWING) }
+                var fabOffsetX by remember { mutableFloatStateOf(Float.NaN) }
+                var fabOffsetY by remember { mutableFloatStateOf(Float.NaN) }
 
                 val currentViewSize by rememberUpdatedState(viewSize)
                 val currentVideoSize by rememberUpdatedState(videoSize)
@@ -189,9 +198,23 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     }
                 }
 
-                // Re-clamp pan whenever view or video resolution changes (e.g. rotating portrait <-> landscape)
+                // Re-clamp pan whenever view or video resolution changes
                 LaunchedEffect(viewSize, videoSize) {
                     applyZoomAndPan(zoomScale, panX, panY)
+                }
+
+                // In portrait, automatically fill the phone's full height and enable Pan mode so user can pan across width
+                LaunchedEffect(isPortrait) {
+                    if (isPortrait) {
+                        delay(80)
+                        val fill = computeFillScale(currentViewSize, currentVideoSize)
+                        zoomScale = fill
+                        panX = 0f
+                        panY = 0f
+                        panMode = fill > 1.04f
+                    } else {
+                        resetFit()
+                    }
                 }
 
                 val isFillActive = remember(zoomScale, viewSize, videoSize) {
@@ -400,12 +423,6 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 PillAction(
-                                    label = if (panMode) "Pan" else "Mouse",
-                                    bg = if (panMode) Color(0xFF0A84FF) else Color(0xFF2C2C2E)
-                                ) {
-                                    panMode = !panMode
-                                }
-                                PillAction(
                                     label = if (isFillActive) "Fit" else "Fill",
                                     bg = Color(0xFF2C2C2E)
                                 ) {
@@ -516,6 +533,55 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 }
                                 Spacer(Modifier.width(4.dp))
                             }
+                        }
+                    }
+
+                    // Floating draggable Pan / Mouse FAB (flat circular button, outside the toolbar)
+                    if (!showGhostTour && viewSize.width > 1 && viewSize.height > 1) {
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val fabSizePx = with(density) { 54.dp.toPx() }
+                        val marginPx = with(density) { 18.dp.toPx() }
+                        val bottomReservePx = with(density) { if (showKeyboard && showControls) 118.dp.toPx() else 24.dp.toPx() }
+                        val topReservePx = with(density) { 54.dp.toPx() }
+                        val maxFabX = max(marginPx, viewSize.width - fabSizePx - marginPx)
+                        val maxFabY = max(topReservePx, viewSize.height - fabSizePx - bottomReservePx)
+
+                        val resolvedX = (if (fabOffsetX.isNaN()) maxFabX else fabOffsetX).coerceIn(marginPx, maxFabX)
+                        val resolvedY = (if (fabOffsetY.isNaN()) maxFabY else fabOffsetY).coerceIn(topReservePx, maxFabY)
+
+                        Box(
+                            modifier = Modifier
+                                .offset { IntOffset(resolvedX.roundToInt(), resolvedY.roundToInt()) }
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(if (panMode) Color(0xFF0A84FF) else Color(0xFF1C1C1E).copy(alpha = 0.92f))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (panMode) Color(0xFF64D2FF) else Color(0xFF48484A),
+                                    shape = CircleShape
+                                )
+                                .pointerInput(Unit) {
+                                    detectTapGestures {
+                                        panMode = !panMode
+                                    }
+                                }
+                                .pointerInput(viewSize, showKeyboard, showControls) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        val curX = if (fabOffsetX.isNaN()) maxFabX else fabOffsetX
+                                        val curY = if (fabOffsetY.isNaN()) maxFabY else fabOffsetY
+                                        fabOffsetX = (curX + dragAmount.x).coerceIn(marginPx, maxFabX)
+                                        fabOffsetY = (curY + dragAmount.y).coerceIn(topReservePx, maxFabY)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (panMode) "Pan" else "Mouse",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 
