@@ -88,7 +88,7 @@ fun PairingScreen(graph: AppGraph) {
             .fillMaxSize()
             .background(c.background)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp)
+            .padding(bottom = 104.dp)
     ) {
         AppleLargeTitleHeader(title = "Pair")
 
