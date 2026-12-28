@@ -17,7 +17,10 @@ data class SyncPreferences(
     val syncText: Boolean = true,
     val syncImages: Boolean = true,
     val syncFiles: Boolean = true,
-    val autoSaveToMediaStore: Boolean = true
+    val autoSaveToMediaStore: Boolean = true,
+    val turnUrl: String = "",
+    val turnUsername: String = "",
+    val turnPassword: String = ""
 )
 
 class KeystoreSecretStore(context: Context) {
@@ -66,7 +69,10 @@ class KeystoreSecretStore(context: Context) {
         syncText = prefs.getBoolean("sync_text", true),
         syncImages = prefs.getBoolean("sync_images", true),
         syncFiles = prefs.getBoolean("sync_files", true),
-        autoSaveToMediaStore = prefs.getBoolean("auto_save_media", true)
+        autoSaveToMediaStore = prefs.getBoolean("auto_save_media", true),
+        turnUrl = prefs.getString("turn_url", "").orEmpty(),
+        turnUsername = prefs.getString("turn_user", "").orEmpty(),
+        turnPassword = prefs.getString("turn_pass", "").orEmpty()
     )
 
     fun savePreferences(p: SyncPreferences) {
@@ -76,6 +82,9 @@ class KeystoreSecretStore(context: Context) {
             .putBoolean("sync_images", p.syncImages)
             .putBoolean("sync_files", p.syncFiles)
             .putBoolean("auto_save_media", p.autoSaveToMediaStore)
+            .putString("turn_url", p.turnUrl.trim())
+            .putString("turn_user", p.turnUsername.trim())
+            .putString("turn_pass", p.turnPassword)
             .apply()
     }
 
