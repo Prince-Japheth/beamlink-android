@@ -1,5 +1,6 @@
 package com.beamlink.mobile.ui.dashboard
 
+import android.Manifest
 import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ClipData
@@ -7,11 +8,15 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -94,16 +99,27 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val lastMessage by graph.lastStatusMessage.collectAsState()
     val shareRole by graph.screenShare.role.collectAsState()
     val quickTileHintSeen by graph.quickTileHintSeen.collectAsState()
+    val setupChecklistDismissed by graph.setupChecklistDismissed.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
+    var notificationsGranted by remember { mutableStateOf(isNotificationsGranted(context)) }
+    var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 touchControlEnabled = BeamLinkAccessibilityService.isEnabled
+                notificationsGranted = isNotificationsGranted(context)
+                batteryUnrestricted = isBatteryUnrestricted(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted || isNotificationsGranted(context)
     }
 
     LaunchedEffect(shareRole) {
@@ -263,81 +279,96 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
 
-        // First-time visitor notice introducing the Quick Panel Send Clipboard tile (flat Apple HIG card)
-        if (!quickTileHintSeen) {
+        // Unified first-time setup checklist (Notifications, Remote Touch Control, Always Running, Quick Panel tile)
+        val needsSetup = !notificationsGranted || !touchControlEnabled || !batteryUnrestricted || !quickTileHintSeen
+        if (!setupChecklistDismissed && needsSetup) {
             item {
-                Spacer(Modifier.height(14.dp))
+                AppleSectionHeader("Finish Setup")
                 AppleGroupedSection {
-                    Column(
+                    if (!notificationsGranted) {
+                        SetupChecklistRow(
+                            title = "Allow Notifications",
+                            subtitle = "Transfer progress, pings & clipboard pulls",
+                            iconRes = R.drawable.ic_sax_notification,
+                            badgeColor = c.red,
+                            actionLabel = "Enable",
+                            onAction = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        AppleListDivider(startIndent = 57.dp)
+                    }
+                    if (!touchControlEnabled) {
+                        SetupChecklistRow(
+                            title = "Remote Touch Control",
+                            subtitle = "Android requires a one-time Accessibility toggle",
+                            iconRes = R.drawable.ic_sax_settings,
+                            badgeColor = c.orange,
+                            actionLabel = "Turn On",
+                            onAction = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                }
+                            }
+                        )
+                        AppleListDivider(startIndent = 57.dp)
+                    }
+                    if (!batteryUnrestricted) {
+                        SetupChecklistRow(
+                            title = "Keep Running in Background",
+                            subtitle = "Avoid losing sync when your screen is off",
+                            iconRes = R.drawable.ic_sax_settings,
+                            badgeColor = c.green,
+                            actionLabel = "Allow",
+                            onAction = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                        AppleListDivider(startIndent = 57.dp)
+                    }
+                    if (!quickTileHintSeen) {
+                        SetupChecklistRow(
+                            title = "Quick Panel Shortcut",
+                            subtitle = "Send screenshots or text from Quick Settings",
+                            iconRes = R.drawable.ic_sax_element_plus,
+                            badgeColor = c.blue,
+                            actionLabel = "Add",
+                            onAction = {
+                                graph.markQuickTileHintSeen()
+                                requestAddQuickSettingsTile(context)
+                            }
+                        )
+                    }
+                    AppleListDivider()
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .clickable { graph.dismissSetupChecklist() }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            AppleIconBadge(
-                                iconRes = R.drawable.ic_sax_element_plus,
-                                backgroundColor = c.blue,
-                                size = 34.dp
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Quick Panel Shortcut",
-                                    color = c.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Add Send Clipboard to your Quick Settings panel to beam screenshots or text to your Mac anytime.",
-                                    color = c.secondaryLabel,
-                                    fontSize = 13.sp,
-                                    lineHeight = 17.sp
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(c.blue)
-                                    .clickable {
-                                        graph.markQuickTileHintSeen()
-                                        requestAddQuickSettingsTile(context)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Add to Quick Panel",
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(c.secondaryFill)
-                                    .clickable { graph.markQuickTileHintSeen() }
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Got it",
-                                    color = c.label,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Dismiss Setup Checklist",
+                            color = c.secondaryLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -639,6 +670,71 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun SetupChecklistRow(
+    title: String,
+    subtitle: String,
+    @DrawableRes iconRes: Int,
+    badgeColor: Color,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    val c = AppleTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAction)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AppleIconBadge(iconRes = iconRes, backgroundColor = badgeColor, size = 30.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                color = c.label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = subtitle,
+                color = c.secondaryLabel,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(c.blue)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = actionLabel,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+private fun isNotificationsGranted(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+}
+
+private fun isBatteryUnrestricted(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
 }
 
 @Composable
