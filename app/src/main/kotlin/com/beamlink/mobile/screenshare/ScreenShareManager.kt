@@ -3,7 +3,11 @@ package com.beamlink.mobile.screenshare
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.WindowManager
 import com.beamlink.protocol.model.RemoteControlEvent
 import com.beamlink.protocol.model.RtcAnswerPayload
@@ -11,6 +15,7 @@ import com.beamlink.protocol.model.RtcIcePayload
 import com.beamlink.protocol.model.RtcOfferPayload
 import com.beamlink.protocol.model.ScreenShareStopPayload
 import com.beamlink.protocol.model.WireJson
+import com.beamlink.protocol.util.SdpVideoTuning
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +29,7 @@ import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
+import org.webrtc.RtpSender
 import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
@@ -33,6 +39,7 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
 import java.util.UUID
+import java.util.concurrent.Executors
 
 enum class ScreenShareRole {
     IDLE,
@@ -63,7 +70,12 @@ class ScreenShareManager(
             .createPeerConnectionFactory()
     }
 
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "BeamLink-WebRTC").apply { isDaemon = true }
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var peerConnection: PeerConnection? = null
+    private var localVideoSender: RtpSender? = null
     private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
@@ -73,6 +85,7 @@ class ScreenShareManager(
     private val audioPlayer = PcmAudioPlayer()
     private val pendingRemoteIce = ArrayList<IceCandidate>()
     @Volatile private var hasRemoteDescription = false
+    @Volatile private var statsLoggedForSession: String? = null
 
     private val _role = MutableStateFlow(ScreenShareRole.IDLE)
     val role: StateFlow<ScreenShareRole> = _role.asStateFlow()
@@ -99,96 +112,104 @@ class ScreenShareManager(
         turnPassword: String = "",
         captureAudio: Boolean = true
     ) {
-        stopInternal()
-        val sessionId = UUID.randomUUID().toString().lowercase()
-        activeSessionId = sessionId
-        _role.value = ScreenShareRole.SHARING
-        _status.value = "Starting Android screen share..."
-        hasRemoteDescription = false
-        pendingRemoteIce.clear()
+        executor.execute {
+            stopInternal()
+            val sessionId = UUID.randomUUID().toString().lowercase()
+            activeSessionId = sessionId
+            _role.value = ScreenShareRole.SHARING
+            _status.value = "Starting Android screen share..."
+            hasRemoteDescription = false
+            synchronized(pendingRemoteIce) { pendingRemoteIce.clear() }
 
-        val pc = createPeerConnection(turnUrl, turnUsername, turnPassword) ?: run {
-            onSessionStopped("Failed to create PeerConnection.")
-            return
-        }
-        peerConnection = pc
-
-        val helper = SurfaceTextureHelper.create("BeamLinkScreenCap", eglBase.eglBaseContext)
-        surfaceTextureHelper = helper
-        val src = factory.createVideoSource(true)
-        videoSource = src
-
-        val callback = object : MediaProjection.Callback() {
-            override fun onStop() {
-                val stopPayload = stop()
-                if (stopPayload != null) onSessionStopped(stopPayload.reason)
+            val pc = createPeerConnection(turnUrl, turnUsername, turnPassword) ?: run {
+                stopInternal()
+                onSessionStopped("Failed to create PeerConnection.")
+                return@execute
             }
-        }
-        val capturer = ScreenCapturerAndroid(resultData, callback)
-        videoCapturer = capturer
-        capturer.initialize(helper, context.applicationContext, src.capturerObserver)
+            peerConnection = pc
 
-        val (width, height) = targetCaptureSize()
-        capturer.startCapture(width, height, 60)
+            val helper = SurfaceTextureHelper.create("BeamLinkScreenCap", eglBase.eglBaseContext)
+            surfaceTextureHelper = helper
+            val src = factory.createVideoSource(true)
+            videoSource = src
 
-        val track = factory.createVideoTrack("screen0", src)
-        val rtpSender = pc.addTrack(track, listOf("beamlink-screen"))
-        rtpSender?.parameters?.let { params ->
-            params.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-            params.encodings.firstOrNull()?.apply {
-                maxBitrateBps = 8_000_000
-                minBitrateBps = 1_500_000
-                maxFramerate = 60
-                scaleResolutionDownBy = 1.0
-            }
-            rtpSender.parameters = params
-        }
-
-        val ctrlInit = DataChannel.Init().apply { ordered = true }
-        val ctrlDc = pc.createDataChannel(CONTROL_CHANNEL_LABEL, ctrlInit)
-        ctrlDc?.registerObserver(controlChannelObserver)
-        controlDataChannel = ctrlDc
-
-        if (captureAudio) {
-            val init = DataChannel.Init().apply {
-                ordered = false
-                maxRetransmits = 0
-            }
-            val dc = pc.createDataChannel(AUDIO_CHANNEL_LABEL, init)
-            dc?.registerObserver(dataChannelObserver)
-            audioDataChannel = dc
-
-            // Grab MediaProjection from ScreenCapturerAndroid when available for internal audio capture
-            runCatching {
-                val field = ScreenCapturerAndroid::class.java.getDeclaredField("mediaProjection")
-                field.isAccessible = true
-                val projection = field.get(capturer) as? MediaProjection
-                if (projection != null) {
-                    audioCapture.start(projection)
+            val callback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    val stopPayload = stop()
+                    if (stopPayload != null) onSessionStopped(stopPayload.reason)
                 }
             }
-        }
+            val capturer = ScreenCapturerAndroid(resultData, callback)
+            videoCapturer = capturer
+            capturer.initialize(helper, context.applicationContext, src.capturerObserver)
 
-        val constraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+            val (width, height) = targetCaptureSize()
+            Log.i(TAG, "Starting Android ScreenCapturer ${width}x${height}@60fps audio=$captureAudio")
+            capturer.startCapture(width, height, 60)
+
+            val track = factory.createVideoTrack("screen0", src)
+            localVideoSender = pc.addTrack(track, listOf("beamlink-screen"))
+            applyHighQualitySenderParameters()
+
+            val ctrlInit = DataChannel.Init().apply { ordered = true }
+            val ctrlDc = pc.createDataChannel(CONTROL_CHANNEL_LABEL, ctrlInit)
+            ctrlDc?.registerObserver(controlChannelObserver)
+            controlDataChannel = ctrlDc
+
+            if (captureAudio) {
+                val init = DataChannel.Init().apply {
+                    ordered = false
+                    maxRetransmits = 0
+                }
+                val dc = pc.createDataChannel(AUDIO_CHANNEL_LABEL, init)
+                dc?.registerObserver(dataChannelObserver)
+                audioDataChannel = dc
+
+                // Grab MediaProjection from ScreenCapturerAndroid when available for internal audio capture
+                runCatching {
+                    val field = ScreenCapturerAndroid::class.java.getDeclaredField("mediaProjection")
+                    field.isAccessible = true
+                    val projection = field.get(capturer) as? MediaProjection
+                    if (projection != null) {
+                        audioCapture.start(projection)
+                    }
+                }
+            }
+
+            val constraints = MediaConstraints().apply {
+                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
+                mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+            }
+            pc.createOffer(object : SimpleSdpObserver() {
+                override fun onCreateSuccess(desc: SessionDescription) {
+                    val tuned = SessionDescription(
+                        desc.type,
+                        SdpVideoTuning.tune(
+                            sdp = desc.description,
+                            preferH264 = true,
+                            minBitrateKbps = MIN_BITRATE_KBPS,
+                            startBitrateKbps = START_BITRATE_KBPS,
+                            maxBitrateKbps = MAX_BITRATE_KBPS
+                        )
+                    )
+                    pc.setLocalDescription(object : SimpleSdpObserver() {
+                        override fun onSetSuccess() {
+                            Log.i(TAG, "Sending tuned WebRTC offer for session=$sessionId")
+                            onOfferCreated(RtcOfferPayload(sessionId = sessionId, sdp = tuned.description, hasAudio = captureAudio))
+                            _status.value = "Connecting to Mac..."
+                        }
+                        override fun onSetFailure(error: String?) {
+                            Log.e(TAG, "setLocalDescription(offer) failed: $error")
+                            onSessionStopped(error ?: "Failed to set local offer.")
+                        }
+                    }, tuned)
+                }
+                override fun onCreateFailure(error: String?) {
+                    Log.e(TAG, "createOffer failed: $error")
+                    onSessionStopped(error ?: "Failed to create offer.")
+                }
+            }, constraints)
         }
-        pc.createOffer(object : SimpleSdpObserver() {
-            override fun onCreateSuccess(desc: SessionDescription) {
-                pc.setLocalDescription(object : SimpleSdpObserver() {
-                    override fun onSetSuccess() {
-                        onOfferCreated(RtcOfferPayload(sessionId = sessionId, sdp = desc.description, hasAudio = captureAudio))
-                        _status.value = "Connecting to Mac..."
-                    }
-                    override fun onSetFailure(error: String?) {
-                        onSessionStopped(error ?: "Failed to set local offer.")
-                    }
-                }, desc)
-            }
-            override fun onCreateFailure(error: String?) {
-                onSessionStopped(error ?: "Failed to create offer.")
-            }
-        }, constraints)
     }
 
     fun handleRemoteOffer(
@@ -197,64 +218,105 @@ class ScreenShareManager(
         turnUsername: String = "",
         turnPassword: String = ""
     ) {
-        stopInternal()
+        // Transition state immediately so foreground DashboardScreen can launch viewer without waiting on PeerConnectionFactory init.
         activeSessionId = payload.sessionId
         _role.value = ScreenShareRole.VIEWING
         _status.value = "Receiving Mac screen..."
-        hasRemoteDescription = false
-        pendingRemoteIce.clear()
-        audioPlayer.start()
+        executor.execute {
+            stopInternal(preserveViewingSessionId = payload.sessionId)
+            hasRemoteDescription = false
+            synchronized(pendingRemoteIce) { pendingRemoteIce.clear() }
+            audioPlayer.start()
 
-        val pc = createPeerConnection(turnUrl, turnUsername, turnPassword) ?: run {
-            onSessionStopped("Failed to create PeerConnection.")
-            return
-        }
-        peerConnection = pc
+            val pc = createPeerConnection(turnUrl, turnUsername, turnPassword) ?: run {
+                stopInternal()
+                onSessionStopped("Failed to create PeerConnection.")
+                return@execute
+            }
+            peerConnection = pc
 
-        val remote = SessionDescription(SessionDescription.Type.OFFER, payload.sdp)
-        pc.setRemoteDescription(object : SimpleSdpObserver() {
-            override fun onSetSuccess() {
-                hasRemoteDescription = true
-                drainPendingIce()
-                val constraints = MediaConstraints().apply {
-                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
-                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+            val tunedOffer = SessionDescription(
+                SessionDescription.Type.OFFER,
+                SdpVideoTuning.tune(
+                    sdp = payload.sdp,
+                    preferH264 = true,
+                    minBitrateKbps = MIN_BITRATE_KBPS,
+                    startBitrateKbps = START_BITRATE_KBPS,
+                    maxBitrateKbps = MAX_BITRATE_KBPS
+                )
+            )
+            pc.setRemoteDescription(object : SimpleSdpObserver() {
+                override fun onSetSuccess() {
+                    hasRemoteDescription = true
+                    drainPendingIce()
+                    val constraints = MediaConstraints().apply {
+                        mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+                        mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+                    }
+                    pc.createAnswer(object : SimpleSdpObserver() {
+                        override fun onCreateSuccess(answer: SessionDescription) {
+                            val tunedAnswer = SessionDescription(
+                                answer.type,
+                                SdpVideoTuning.tune(
+                                    sdp = answer.description,
+                                    preferH264 = true,
+                                    minBitrateKbps = MIN_BITRATE_KBPS,
+                                    startBitrateKbps = START_BITRATE_KBPS,
+                                    maxBitrateKbps = MAX_BITRATE_KBPS
+                                )
+                            )
+                            pc.setLocalDescription(object : SimpleSdpObserver() {
+                                override fun onSetSuccess() {
+                                    Log.i(TAG, "Sending tuned WebRTC answer for session=${payload.sessionId}")
+                                    onAnswerCreated(RtcAnswerPayload(sessionId = payload.sessionId, sdp = tunedAnswer.description))
+                                }
+                                override fun onSetFailure(error: String?) {
+                                    Log.e(TAG, "setLocalDescription(answer) failed: $error")
+                                    onSessionStopped(error ?: "Failed to set local answer.")
+                                }
+                            }, tunedAnswer)
+                        }
+                        override fun onCreateFailure(error: String?) {
+                            Log.e(TAG, "createAnswer failed: $error")
+                            onSessionStopped(error ?: "Failed to create answer.")
+                        }
+                    }, constraints)
                 }
-                pc.createAnswer(object : SimpleSdpObserver() {
-                    override fun onCreateSuccess(answer: SessionDescription) {
-                        pc.setLocalDescription(object : SimpleSdpObserver() {
-                            override fun onSetSuccess() {
-                                onAnswerCreated(RtcAnswerPayload(sessionId = payload.sessionId, sdp = answer.description))
-                            }
-                            override fun onSetFailure(error: String?) {
-                                onSessionStopped(error ?: "Failed to set local answer.")
-                            }
-                        }, answer)
-                    }
-                    override fun onCreateFailure(error: String?) {
-                        onSessionStopped(error ?: "Failed to create answer.")
-                    }
-                }, constraints)
-            }
-            override fun onSetFailure(error: String?) {
-                onSessionStopped(error ?: "Failed to set remote offer.")
-            }
-        }, remote)
+                override fun onSetFailure(error: String?) {
+                    Log.e(TAG, "setRemoteDescription(offer) failed: $error")
+                    onSessionStopped(error ?: "Failed to set remote offer.")
+                }
+            }, tunedOffer)
+        }
     }
 
     fun handleRemoteAnswer(payload: RtcAnswerPayload) {
         if (payload.sessionId != activeSessionId) return
-        val pc = peerConnection ?: return
-        val remote = SessionDescription(SessionDescription.Type.ANSWER, payload.sdp)
-        pc.setRemoteDescription(object : SimpleSdpObserver() {
-            override fun onSetSuccess() {
-                hasRemoteDescription = true
-                drainPendingIce()
-            }
-            override fun onSetFailure(error: String?) {
-                onSessionStopped(error ?: "Failed to set remote answer.")
-            }
-        }, remote)
+        executor.execute {
+            if (payload.sessionId != activeSessionId) return@execute
+            val pc = peerConnection ?: return@execute
+            val remote = SessionDescription(
+                SessionDescription.Type.ANSWER,
+                SdpVideoTuning.tune(
+                    sdp = payload.sdp,
+                    preferH264 = true,
+                    minBitrateKbps = MIN_BITRATE_KBPS,
+                    startBitrateKbps = START_BITRATE_KBPS,
+                    maxBitrateKbps = MAX_BITRATE_KBPS
+                )
+            )
+            pc.setRemoteDescription(object : SimpleSdpObserver() {
+                override fun onSetSuccess() {
+                    hasRemoteDescription = true
+                    applyHighQualitySenderParameters()
+                    drainPendingIce()
+                }
+                override fun onSetFailure(error: String?) {
+                    Log.e(TAG, "setRemoteDescription(answer) failed: $error")
+                    onSessionStopped(error ?: "Failed to set remote answer.")
+                }
+            }, remote)
+        }
     }
 
     fun handleRemoteIce(payload: RtcIcePayload) {
@@ -270,8 +332,13 @@ class ScreenShareManager(
     }
 
     fun handleRemoteStop(payload: ScreenShareStopPayload) {
+        if (payload.sessionId == "init-failed") {
+            Log.w(TAG, "Remote screen share init failed: ${payload.reason}")
+            onSessionStopped(payload.reason)
+            return
+        }
         if (payload.sessionId != activeSessionId) return
-        stopInternal()
+        stop()
         onSessionStopped(payload.reason)
     }
 
@@ -284,11 +351,15 @@ class ScreenShareManager(
 
     fun stop(): ScreenShareStopPayload? {
         val sid = activeSessionId
-        stopInternal()
+        activeSessionId = null
+        _remoteVideoTrack.value = null
+        _role.value = ScreenShareRole.IDLE
+        _status.value = "Idle"
+        executor.execute { stopInternal() }
         return sid?.let { ScreenShareStopPayload(sessionId = it) }
     }
 
-    private fun stopInternal() {
+    private fun stopInternal(preserveViewingSessionId: String? = null) {
         audioCapture.stop()
         audioPlayer.stop()
         runCatching { videoCapturer?.stopCapture() }
@@ -304,12 +375,69 @@ class ScreenShareManager(
         controlDataChannel = null
         runCatching { peerConnection?.close() }
         peerConnection = null
+        localVideoSender = null
+        statsLoggedForSession = null
         hasRemoteDescription = false
         synchronized(pendingRemoteIce) { pendingRemoteIce.clear() }
         _remoteVideoTrack.value = null
-        _role.value = ScreenShareRole.IDLE
-        _status.value = "Idle"
-        activeSessionId = null
+        if (preserveViewingSessionId != null) {
+            activeSessionId = preserveViewingSessionId
+            _role.value = ScreenShareRole.VIEWING
+            _status.value = "Receiving Mac screen..."
+        } else {
+            _role.value = ScreenShareRole.IDLE
+            _status.value = "Idle"
+            activeSessionId = null
+        }
+    }
+
+    private fun applyHighQualitySenderParameters() {
+        val sender = localVideoSender ?: return
+        val params = sender.parameters ?: return
+        params.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+        params.encodings?.firstOrNull()?.apply {
+            maxBitrateBps = MAX_BITRATE_KBPS * 1000
+            minBitrateBps = MIN_BITRATE_KBPS * 1000
+            maxFramerate = 60
+            scaleResolutionDownBy = 1.0
+        }
+        sender.parameters = params
+    }
+
+    private fun scheduleStatsLog(sessionId: String) {
+        if (statsLoggedForSession == sessionId) return
+        statsLoggedForSession = sessionId
+        mainHandler.postDelayed({
+            if (activeSessionId != sessionId) return@postDelayed
+            val pc = peerConnection ?: return@postDelayed
+            pc.getStats { report ->
+                val codecById = HashMap<String, String>()
+                var pairInfo = "unknown"
+                val videoSummaries = ArrayList<String>()
+                for ((_, stat) in report.statsMap) {
+                    val members = stat.members
+                    if (stat.type == "codec") {
+                        (members["mimeType"] as? String)?.let { codecById[stat.id] = it }
+                    } else if (stat.type == "candidate-pair" && members["nominated"] == true) {
+                        pairInfo = "nominated rtt=${members["currentRoundTripTime"]}"
+                    }
+                }
+                for ((_, stat) in report.statsMap) {
+                    if (stat.type != "inbound-rtp" && stat.type != "outbound-rtp") continue
+                    val members = stat.members
+                    val kind = (members["kind"] as? String) ?: (members["mediaType"] as? String) ?: ""
+                    if (kind != "video") continue
+                    val codec = codecById[members["codecId"] as? String] ?: "?"
+                    val w = members["frameWidth"] ?: "?"
+                    val h = members["frameHeight"] ?: "?"
+                    val fps = members["framesPerSecond"] ?: "?"
+                    val bytes = members["bytesReceived"] ?: members["bytesSent"] ?: "?"
+                    videoSummaries.add("${stat.type} codec=$codec ${w}x${h}@${fps}fps bytes=$bytes")
+                }
+                val summary = if (videoSummaries.isEmpty()) "no-video-rtp" else videoSummaries.joinToString(" | ")
+                Log.i(TAG, "WebRTC stats [$sessionId] pair=$pairInfo $summary")
+            }
+        }, 3000L)
     }
 
     private fun createPeerConnection(turnUrl: String, turnUser: String, turnPass: String): PeerConnection? {
@@ -351,11 +479,17 @@ class ScreenShareManager(
 
     private fun targetCaptureSize(): Pair<Int, Int> {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm?.defaultDisplay?.getRealMetrics(metrics)
-        val srcW = metrics.widthPixels.coerceAtLeast(720)
-        val srcH = metrics.heightPixels.coerceAtLeast(1280)
+        val (rawW, rawH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+            val bounds = wm.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm?.defaultDisplay?.getRealMetrics(metrics)
+            metrics.widthPixels to metrics.heightPixels
+        }
+        val srcW = rawW.coerceAtLeast(720)
+        val srcH = rawH.coerceAtLeast(1280)
         val maxSide = 1920
         val scale = (maxSide.toFloat() / maxOf(srcW, srcH).toFloat()).coerceAtMost(1f)
         val w = ((srcW * scale).toInt() and 1.inv()).coerceAtLeast(2)
@@ -366,10 +500,14 @@ class ScreenShareManager(
     private val pcObserver = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            Log.i(TAG, "ICE state -> $state")
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
-                PeerConnection.IceConnectionState.COMPLETED ->
+                PeerConnection.IceConnectionState.COMPLETED -> {
+                    executor.execute { applyHighQualitySenderParameters() }
+                    activeSessionId?.let { scheduleStatsLog(it) }
                     _status.value = if (_role.value == ScreenShareRole.SHARING) "Sharing screen (P2P live)" else "Viewing Mac screen (P2P live)"
+                }
                 PeerConnection.IceConnectionState.FAILED ->
                     _status.value = "Connection failed (try TURN relay in Settings)"
                 PeerConnection.IceConnectionState.DISCONNECTED ->
@@ -448,8 +586,12 @@ class ScreenShareManager(
     }
 
     companion object {
+        private const val TAG = "BeamLinkScreen"
         const val AUDIO_CHANNEL_LABEL = "beamlink-audio"
         const val CONTROL_CHANNEL_LABEL = "beamlink-control"
+        private const val MIN_BITRATE_KBPS = 2500
+        private const val START_BITRATE_KBPS = 6000
+        private const val MAX_BITRATE_KBPS = 14000
     }
 }
 
