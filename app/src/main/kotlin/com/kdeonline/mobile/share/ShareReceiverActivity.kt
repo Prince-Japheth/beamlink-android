@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import com.kdeonline.mobile.KDEOnlineApplication
 import com.kdeonline.mobile.service.SyncForegroundService
@@ -40,16 +41,21 @@ class ShareReceiverActivity : Activity() {
     private suspend fun handleSingleSend(intent: Intent, graph: com.kdeonline.mobile.AppGraph) {
         val streamUri = getParcelableUri(intent, Intent.EXTRA_STREAM)
             ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        val sharedText = if (streamUri == null) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        } else null
         val mime = intent.type ?: "application/octet-stream"
 
         if (streamUri != null) {
+            Log.i("KDEOnlineShare", "Staging shared stream mime=$mime")
             val staged = graph.storage.stageUri(streamUri, mimeHint = mime)
             if (staged == null) {
+                Log.w("KDEOnlineShare", "Failed to stage shared stream")
                 showToastAndFinish("Could not read shared file")
                 return
             }
+            Log.i("KDEOnlineShare", "Staged ${staged.sizeBytes} bytes (${staged.mimeType})")
             val kind = if (staged.mimeType.startsWith("image/")) {
                 TransferKind.CLIPBOARD_IMAGE
             } else {
