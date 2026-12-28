@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.kdeonline.androidcore"
+    namespace = "com.beamlink.androidcore"
     compileSdk = 35
 
     defaultConfig {
