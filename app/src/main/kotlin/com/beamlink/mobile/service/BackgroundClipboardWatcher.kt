@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.service
+package com.beamlink.mobile.service
 
 import android.Manifest
 import android.content.Context
@@ -48,7 +48,7 @@ class BackgroundClipboardWatcher(
                 process?.destroy()
                 running.set(false)
             }
-        }, "kdeonline-clip-watcher").apply {
+        }, "beamlink-clip-watcher").apply {
             isDaemon = true
             start()
         }
