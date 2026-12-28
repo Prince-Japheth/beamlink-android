@@ -1,9 +1,13 @@
 package com.beamlink.mobile.ui.pairing
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -16,7 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,11 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,22 +42,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.beamlink.mobile.AppGraph
+import com.beamlink.mobile.R
+import com.beamlink.mobile.ui.components.AppleChevron
+import com.beamlink.mobile.ui.components.AppleGroupedSection
+import com.beamlink.mobile.ui.components.AppleIconBadge
+import com.beamlink.mobile.ui.components.AppleLargeTitleHeader
+import com.beamlink.mobile.ui.components.AppleListDivider
+import com.beamlink.mobile.ui.components.AppleListRow
+import com.beamlink.mobile.ui.components.ApplePrimaryButton
+import com.beamlink.mobile.ui.components.AppleSectionFooter
+import com.beamlink.mobile.ui.components.AppleSectionHeader
+import com.beamlink.mobile.ui.components.AppleTextFieldRow
+import com.beamlink.mobile.ui.theme.AppleTheme
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
-import com.beamlink.mobile.AppGraph
 import java.util.concurrent.Executors
 
 @Composable
 fun PairingScreen(graph: AppGraph) {
     val context = LocalContext.current
+    val c = AppleTheme.colors
     var codeInput by remember { mutableStateOf("") }
     var currentCode by remember { mutableStateOf(graph.pairingCode) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -72,41 +86,47 @@ fun PairingScreen(graph: AppGraph) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(c.background)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(bottom = 24.dp)
     ) {
-        Text("Pair Devices", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Scan the QR code shown on your Mac's BeamLink window, or paste the BL1-... pairing code. Both devices encrypt everything end-to-end with AES-256-GCM.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        AppleLargeTitleHeader(title = "Pair")
 
         if (scanning) {
-            QrScannerPreview(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
-                    .clip(RoundedCornerShape(12.dp)),
-                onDecoded = { scanned ->
-                    scanning = false
-                    graph.applyPairingCode(scanned)
-                        .onSuccess { fp ->
-                            currentCode = graph.pairingCode
-                            feedback = "Paired successfully! Fingerprint: $fp"
-                        }
-                        .onFailure { err ->
-                            feedback = "Invalid QR: ${err.message}"
-                        }
-                }
-            )
-            OutlinedButton(onClick = { scanning = false }, modifier = Modifier.fillMaxWidth()) {
-                Text("Stop Camera")
+                    .padding(horizontal = 16.dp)
+                    .height(250.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            ) {
+                QrScannerPreview(
+                    modifier = Modifier.fillMaxSize(),
+                    onDecoded = { scanned ->
+                        scanning = false
+                        graph.applyPairingCode(scanned)
+                            .onSuccess { fp ->
+                                currentCode = graph.pairingCode
+                                feedback = "Paired successfully ($fp)."
+                            }
+                            .onFailure { err ->
+                                feedback = "Invalid QR: ${err.message}"
+                            }
+                    }
+                )
             }
+            Spacer(Modifier.height(10.dp))
+            ApplePrimaryButton(
+                text = "Stop Camera",
+                containerColor = c.secondaryFill,
+                contentColor = c.label,
+                onClick = { scanning = false },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         } else {
-            Button(
-                modifier = Modifier.fillMaxWidth(),
+            ApplePrimaryButton(
+                text = "Scan Mac QR Code",
+                iconRes = R.drawable.ic_sax_scan,
                 onClick = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                         PackageManager.PERMISSION_GRANTED
@@ -115,84 +135,112 @@ fun PairingScreen(graph: AppGraph) {
                     } else {
                         cameraPermission.launch(Manifest.permission.CAMERA)
                     }
-                }
-            ) {
-                Text("Scan Mac QR Code")
-            }
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Paste Pairing Code", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = codeInput,
-                    onValueChange = { codeInput = it },
-                    placeholder = { Text("BL1-...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    enabled = codeInput.isNotBlank(),
-                    onClick = {
-                        graph.applyPairingCode(codeInput)
-                            .onSuccess { fp ->
-                                currentCode = graph.pairingCode
-                                codeInput = ""
-                                feedback = "Paired! Fingerprint: $fp"
-                            }
-                            .onFailure { feedback = it.message }
-                    }
-                ) {
-                    Text("Apply Code")
-                }
-            }
+        // Manual code entry
+        AppleSectionHeader("Manual Pairing")
+        AppleGroupedSection {
+            AppleTextFieldRow(
+                label = "Code",
+                value = codeInput,
+                onValueChange = { codeInput = it },
+                placeholder = "BL1-..."
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Apply Pairing Code",
+                titleColor = if (codeInput.isNotBlank()) c.blue else c.tertiaryLabel,
+                onClick = if (codeInput.isNotBlank()) ({
+                    graph.applyPairingCode(codeInput)
+                        .onSuccess { fp ->
+                            currentCode = graph.pairingCode
+                            codeInput = ""
+                            feedback = "Paired ($fp)."
+                        }
+                        .onFailure { feedback = it.message }
+                }) else null
+            )
         }
+        AppleSectionFooter("Both devices derive identical AES-256-GCM keys locally. Supabase never sees your data.")
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        // Current Key & QR
+        AppleSectionHeader("This Device Key")
+        AppleGroupedSection {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(vertical = 18.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    "Current Fingerprint: ${graph.fingerprint}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace
-                )
                 val qrBitmap = remember(currentCode) {
                     if (currentCode.isNotBlank()) generateQrBitmap(currentCode, 384) else null
                 }
                 if (qrBitmap != null) {
                     Box(
                         modifier = Modifier
-                            .background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(10.dp))
-                            .padding(8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(androidx.compose.ui.graphics.Color.White)
+                            .padding(10.dp)
                     ) {
-                        Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "Pairing QR", modifier = Modifier.size(160.dp))
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "Pairing QR",
+                            modifier = Modifier.size(164.dp)
+                        )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        currentCode = graph.generateNewPairingSecret()
-                        feedback = "Generated new key (${graph.fingerprint})."
-                    }) {
-                        Text("Generate Key")
-                    }
-                    OutlinedButton(onClick = {
-                        graph.unpair()
-                        currentCode = ""
-                        feedback = "Unpaired."
-                    }) {
-                        Text("Unpair")
-                    }
-                }
+                Text(
+                    text = "Fingerprint: ${graph.fingerprint}",
+                    color = c.label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.Monospace
+                )
             }
+            AppleListDivider()
+            AppleListRow(
+                title = "Copy Pairing Code",
+                titleColor = if (currentCode.isNotBlank()) c.blue else c.tertiaryLabel,
+                trailing = { AppleChevron() },
+                onClick = if (currentCode.isNotBlank()) ({
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("BeamLink Code", currentCode))
+                    Toast.makeText(context, "Pairing code copied", Toast.LENGTH_SHORT).show()
+                }) else null
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Generate New Key",
+                leading = { AppleIconBadge(R.drawable.ic_sax_scan, c.orange) },
+                trailing = { AppleChevron() },
+                onClick = {
+                    currentCode = graph.generateNewPairingSecret()
+                    feedback = "Generated new key (${graph.fingerprint})."
+                }
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Unpair Device",
+                titleColor = c.red,
+                onClick = {
+                    graph.unpair()
+                    currentCode = ""
+                    feedback = "Unpaired."
+                }
+            )
         }
 
         if (!feedback.isNullOrBlank()) {
-            Text(feedback.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Text(
+                text = feedback.orEmpty(),
+                color = c.green,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp)
+            )
         }
     }
 }
@@ -271,4 +319,3 @@ private fun generateQrBitmap(content: String, size: Int): Bitmap? = runCatching 
     }
     bitmap
 }.getOrNull()
-
