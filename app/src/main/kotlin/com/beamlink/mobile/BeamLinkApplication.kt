@@ -1,18 +1,18 @@
-package com.kdeonline.mobile
+package com.beamlink.mobile
 
 import android.app.Application
 import android.os.Build
-import com.kdeonline.androidcore.clipboard.ClipboardReader
-import com.kdeonline.androidcore.clipboard.ClipboardWriter
-import com.kdeonline.androidcore.network.NetworkObserver
-import com.kdeonline.androidcore.security.KeystoreSecretStore
-import com.kdeonline.androidcore.security.SyncPreferences
-import com.kdeonline.androidcore.storage.MediaStorageHelper
-import com.kdeonline.protocol.config.SupabaseConfig
-import com.kdeonline.protocol.crypto.KeyDerivation
-import com.kdeonline.protocol.crypto.PairingCode
-import com.kdeonline.protocol.model.TransferRecord
-import com.kdeonline.realtime.engine.SyncEngine
+import com.beamlink.androidcore.clipboard.ClipboardReader
+import com.beamlink.androidcore.clipboard.ClipboardWriter
+import com.beamlink.androidcore.network.NetworkObserver
+import com.beamlink.androidcore.security.KeystoreSecretStore
+import com.beamlink.androidcore.security.SyncPreferences
+import com.beamlink.androidcore.storage.MediaStorageHelper
+import com.beamlink.protocol.config.SupabaseConfig
+import com.beamlink.protocol.crypto.KeyDerivation
+import com.beamlink.protocol.crypto.PairingCode
+import com.beamlink.protocol.model.TransferRecord
+import com.beamlink.realtime.engine.SyncEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class KDEOnlineApplication : Application() {
+class BeamLinkApplication : Application() {
     lateinit var appGraph: AppGraph
         private set
 
