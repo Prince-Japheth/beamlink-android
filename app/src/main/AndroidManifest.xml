@@ -13,7 +13,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:name=".KDEOnlineApplication"
+        android:name=".BeamLinkApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -21,27 +21,27 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.KDEOnline">
+        android:theme="@style/Theme.BeamLink">
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.KDEOnline">
+            android:theme="@style/Theme.BeamLink">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Android Share Sheet target: tap KDE Online to send straight to Mac clipboard -->
+        <!-- Android Share Sheet target: tap BeamLink to send straight to Mac clipboard -->
         <activity
             android:name=".share.ShareReceiverActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/share_label"
             android:noHistory="true"
-            android:theme="@style/Theme.KDEOnline.Translucent">
+            android:theme="@style/Theme.BeamLink.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -86,7 +86,7 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:noHistory="true"
-            android:theme="@style/Theme.KDEOnline.Translucent" />
+            android:theme="@style/Theme.BeamLink.Translucent" />
 
         <!-- Persistent Realtime WebSocket sync service -->
         <service
