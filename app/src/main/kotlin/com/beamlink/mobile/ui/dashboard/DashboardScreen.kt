@@ -36,6 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,25 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(shareRole) {
+        if (shareRole == ScreenShareRole.VIEWING) {
+            context.startActivity(
+                Intent(context, ScreenShareViewerActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+        }
+    }
+    LaunchedEffect(lastMessage) {
+        val msg = lastMessage ?: return@LaunchedEffect
+        if (msg.contains("Screen Recording", ignoreCase = true) ||
+            msg.contains("Mac Screen", ignoreCase = true) ||
+            msg.contains("failed", ignoreCase = true)
+        ) {
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     val mediaProjectionLauncher = rememberLauncherForActivityResult(
