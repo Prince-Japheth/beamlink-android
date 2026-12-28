@@ -7,6 +7,7 @@ import com.beamlink.protocol.crypto.EnvelopeCipher
 import com.beamlink.protocol.crypto.KeyDerivation
 import com.beamlink.protocol.crypto.ReplayGuard
 import com.beamlink.protocol.crypto.sha256Hex
+import com.beamlink.protocol.model.ClipRequestPayload
 import com.beamlink.protocol.model.ClipTextPayload
 import com.beamlink.protocol.model.ConnectionState
 import com.beamlink.protocol.model.ControlMessage
@@ -65,6 +66,7 @@ sealed interface SyncEvent {
         val hash: String,
         val forceNotify: Boolean
     ) : SyncEvent
+    data class ClipboardRequested(val from: String) : SyncEvent
     data class TransferStarted(val record: TransferRecord) : SyncEvent
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
@@ -190,6 +192,9 @@ class SyncEngine(
 
     fun sendRemoteControl(event: RemoteControlEvent): Boolean =
         sendControl(ControlMessage.RemoteControl(RemoteControlPayload(event = event)))
+
+    fun sendClipboardRequest(): Boolean =
+        sendControl(ControlMessage.ClipRequest(ClipRequestPayload()))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -455,6 +460,7 @@ class SyncEngine(
                 val c = message.payload
                 _events.tryEmit(SyncEvent.ClipboardTextReceived(senderName, c.text, c.hash, c.forceNotify))
             }
+            is ControlMessage.ClipRequest -> _events.tryEmit(SyncEvent.ClipboardRequested(senderName))
             is ControlMessage.TransferInit -> {
                 val init = message.payload
                 runCatching {
