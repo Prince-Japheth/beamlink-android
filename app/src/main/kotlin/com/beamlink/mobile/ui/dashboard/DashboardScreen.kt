@@ -24,12 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPasteGo
-import androidx.compose.material.icons.filled.DashboardCustomize
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.beamlink.mobile.AppGraph
@@ -146,7 +141,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         context.startActivity(Intent(context, ClipboardTrampolineActivity::class.java))
                     }
                 ) {
-                    Icon(Icons.Default.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_sax_clipboard_export), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Send Clip")
                 }
@@ -154,7 +149,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     onClick = { filePicker.launch(arrayOf("*/*")) }
                 ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_sax_document_upload), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Send Media")
                 }
@@ -167,7 +162,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     onClick = { SyncForegroundService.start(context, SyncForegroundService.ACTION_PING) }
                 ) {
-                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_sax_notification), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Ping Mac")
                 }
@@ -175,7 +170,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     onClick = { requestAddQuickSettingsTile(context) }
                 ) {
-                    Icon(Icons.Default.DashboardCustomize, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_sax_element_plus), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text("Pin QS Tile")
                 }
@@ -249,7 +244,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                                     )
                                 }
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Cancel transfer")
+                                Icon(painterResource(R.drawable.ic_sax_close_circle), contentDescription = "Cancel transfer")
                             }
                         }
                         LinearProgressIndicator(progress = { record.progress }, modifier = Modifier.fillMaxWidth())
