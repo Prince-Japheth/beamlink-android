@@ -87,6 +87,11 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
 - **Notifications:** Allow notifications so the sync status bar, transfer progress bars, incoming pings, and **Mac Screen Live** alerts work reliably.
 - **Quick Settings Tile:** Tap the **Quick Tile** button on the Dashboard (or swipe down Quick Settings → **Edit** → drag **Send Clipboard** into your panel).
 - **Remote Touch Control (Mac → Android):** Tap **Remote Touch Control** on the Dashboard and enable **BeamLink** under Android **Accessibility** settings so your Mac can tap, swipe, scroll, and press Back/Home/Recents.
+  - **If Android shows "Restricted setting" / "App was denied access"** (standard on Android 13+ for sideloaded APKs):
+    1. Close the dialog and open **Settings → Apps → BeamLink**.
+    2. Tap the **⋮** menu icon in the top-right corner and select **Allow restricted settings** (confirm with your PIN/biometrics if prompted).
+    3. Go back to **Settings → Accessibility → Installed apps → BeamLink** and toggle it **On**.
+    *(If **Allow restricted settings** doesn't appear yet, tap **BeamLink** once inside **Installed apps** first.)*
 - **Optional — Unattended Background Android → Mac Clipboard Sync:** Android 15 blocks silent background clipboard reads without window focus. `Mac → Phone` is always automatic; to enable experimental unattended `Phone → Mac` sync (same workaround KDE Connect uses):
   ```bash
   adb shell pm grant com.beamlink.mobile android.permission.READ_LOGS
