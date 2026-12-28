@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.ui
+package com.beamlink.mobile.ui
 
 import android.Manifest
 import android.content.Intent
@@ -25,20 +25,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
-import com.kdeonline.mobile.BuildConfig
-import com.kdeonline.mobile.KDEOnlineApplication
-import com.kdeonline.mobile.service.SyncForegroundService
-import com.kdeonline.mobile.ui.dashboard.DashboardScreen
-import com.kdeonline.mobile.ui.pairing.PairingScreen
-import com.kdeonline.mobile.ui.settings.SettingsScreen
-import com.kdeonline.mobile.ui.theme.KDEOnlineTheme
+import com.beamlink.mobile.BuildConfig
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.service.SyncForegroundService
+import com.beamlink.mobile.ui.dashboard.DashboardScreen
+import com.beamlink.mobile.ui.pairing.PairingScreen
+import com.beamlink.mobile.ui.settings.SettingsScreen
+import com.beamlink.mobile.ui.theme.BeamLinkTheme
 
 class MainActivity : ComponentActivity() {
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val graph = (application as KDEOnlineApplication).appGraph
+        val graph = (application as BeamLinkApplication).appGraph
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         SyncForegroundService.start(this)
 
         setContent {
-            KDEOnlineTheme {
+            BeamLinkTheme {
                 var tab by remember { mutableIntStateOf(0) }
                 Scaffold(
                     bottomBar = {
@@ -92,11 +92,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val graph = (application as KDEOnlineApplication).appGraph
+        val graph = (application as BeamLinkApplication).appGraph
         handleDebugPairingIntent(intent, graph)
     }
 
-    private fun handleDebugPairingIntent(intent: Intent?, graph: com.kdeonline.mobile.AppGraph) {
+    private fun handleDebugPairingIntent(intent: Intent?, graph: com.beamlink.mobile.AppGraph) {
         if (!BuildConfig.DEBUG || intent == null) return
         val debugCode = intent.getStringExtra("pair_code")
         if (!debugCode.isNullOrBlank()) {
@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                         putExtra(SyncForegroundService.EXTRA_FILE_PATH, file.absolutePath)
                         putExtra(SyncForegroundService.EXTRA_FILE_NAME, file.name)
                         putExtra(SyncForegroundService.EXTRA_MIME_TYPE, intent.getStringExtra("debug_mime") ?: "image/png")
-                        putExtra(SyncForegroundService.EXTRA_KIND, com.kdeonline.protocol.model.TransferKind.CLIPBOARD_IMAGE.name)
+                        putExtra(SyncForegroundService.EXTRA_KIND, com.beamlink.protocol.model.TransferKind.CLIPBOARD_IMAGE.name)
                         putExtra(SyncForegroundService.EXTRA_PUT_IN_CLIPBOARD, true)
                     }
                 )
