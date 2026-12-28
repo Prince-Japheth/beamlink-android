@@ -20,11 +20,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,12 +74,15 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var showGhostTour by remember { mutableStateOf(true) }
                 var textDraft by remember { mutableStateOf("") }
                 var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
+                var videoSize by remember { mutableStateOf(IntSize(16, 9)) }
+                var sawViewing by remember { mutableStateOf(role == ScreenShareRole.VIEWING) }
 
-                DisposableEffect(role) {
-                    if (role == ScreenShareRole.IDLE) {
+                LaunchedEffect(role, track) {
+                    if (role == ScreenShareRole.VIEWING) {
+                        sawViewing = true
+                    } else if (role == ScreenShareRole.IDLE && (sawViewing || track == null)) {
                         finish()
                     }
-                    onDispose { }
                 }
 
                 Box(
@@ -85,25 +90,22 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(Color.Black)
                         .onSizeChanged { viewSize = it }
-                        .pointerInput(viewSize) {
+                        .pointerInput(viewSize, videoSize) {
                             detectTapGestures(
                                 onTap = { offset ->
-                                    val nx = (offset.x / viewSize.width.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
-                                    val ny = (offset.y / viewSize.height.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
+                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectTapGestures
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "tap", x = nx, y = ny))
                                 },
                                 onLongPress = { offset ->
-                                    val nx = (offset.x / viewSize.width.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
-                                    val ny = (offset.y / viewSize.height.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
+                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectTapGestures
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "right_click", x = nx, y = ny))
                                 }
                             )
                         }
-                        .pointerInput(viewSize) {
+                        .pointerInput(viewSize, videoSize) {
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    val nx = (offset.x / viewSize.width.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
-                                    val ny = (offset.y / viewSize.height.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
+                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectDragGestures
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "down", x = nx, y = ny))
                                 },
                                 onDragEnd = {
@@ -113,8 +115,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
                                 },
                                 onDrag = { change, _ ->
-                                    val nx = (change.position.x / viewSize.width.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
-                                    val ny = (change.position.y / viewSize.height.coerceAtLeast(1)).toDouble().coerceIn(0.0, 1.0)
+                                    val (nx, ny) = mapToVideoNormalized(change.position, viewSize, videoSize) ?: return@detectDragGestures
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "move", x = nx, y = ny))
                                 }
                             )
@@ -125,6 +126,11 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         WebRtcSurfaceView(
                             track = activeTrack,
                             eglBase = graph.screenShare.eglBase,
+                            onFrameSize = { w, h ->
+                                if (w > 10 && h > 10) {
+                                    videoSize = IntSize(w, h)
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -261,35 +267,93 @@ private fun PillAction(label: String, bg: Color, onClick: () -> Unit) {
     }
 }
 
+private fun mapToVideoNormalized(offset: Offset, viewSize: IntSize, videoSize: IntSize): Pair<Double, Double>? {
+    if (viewSize.width <= 1 || viewSize.height <= 1) return null
+    val vw = viewSize.width.toFloat()
+    val vh = viewSize.height.toFloat()
+    val videoAspect = if (videoSize.width > 10 && videoSize.height > 10) {
+        videoSize.width.toFloat() / videoSize.height.toFloat()
+    } else {
+        vw / vh
+    }
+    val viewAspect = vw / vh
+    val rectLeft: Float
+    val rectTop: Float
+    val rectW: Float
+    val rectH: Float
+    if (viewAspect > videoAspect) {
+        rectH = vh
+        rectW = vh * videoAspect
+        rectLeft = (vw - rectW) * 0.5f
+        rectTop = 0f
+    } else {
+        rectW = vw
+        rectH = vw / videoAspect
+        rectLeft = 0f
+        rectTop = (vh - rectH) * 0.5f
+    }
+    if (offset.x < rectLeft || offset.x > rectLeft + rectW ||
+        offset.y < rectTop || offset.y > rectTop + rectH
+    ) {
+        return null
+    }
+    val nx = ((offset.x - rectLeft) / rectW).toDouble().coerceIn(0.0, 1.0)
+    val ny = ((offset.y - rectTop) / rectH).toDouble().coerceIn(0.0, 1.0)
+    return nx to ny
+}
+
 @Composable
 private fun WebRtcSurfaceView(
     track: VideoTrack,
     eglBase: org.webrtc.EglBase,
+    onFrameSize: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val rendererHolder = remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    val rendererRef = remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    var attachedTrack by remember { mutableStateOf<VideoTrack?>(null) }
+
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             SurfaceViewRenderer(ctx).apply {
-                init(eglBase.eglBaseContext, null)
+                val events = object : RendererCommon.RendererEvents {
+                    override fun onFirstFrameRendered() {}
+                    override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+                        val (w, h) = if (rotation == 90 || rotation == 270) {
+                            videoHeight to videoWidth
+                        } else {
+                            videoWidth to videoHeight
+                        }
+                        post { onFrameSize(w, h) }
+                    }
+                }
+                init(eglBase.eglBaseContext, events)
                 setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                 setEnableHardwareScaler(true)
+                rendererRef.value = this
                 track.addSink(this)
-                rendererHolder.value = this
+                attachedTrack = track
             }
         },
         update = { view ->
-            track.addSink(view)
+            if (attachedTrack !== track) {
+                attachedTrack?.let { old -> runCatching { old.removeSink(view) } }
+                track.addSink(view)
+                attachedTrack = track
+            }
         }
     )
-    DisposableEffect(track) {
+
+    DisposableEffect(Unit) {
         onDispose {
-            rendererHolder.value?.let {
-                runCatching { track.removeSink(it) }
-                runCatching { it.release() }
+            val view = rendererRef.value
+            val current = attachedTrack
+            if (view != null && current != null) {
+                runCatching { current.removeSink(view) }
             }
-            rendererHolder.value = null
+            view?.let { runCatching { it.release() } }
+            attachedTrack = null
+            rendererRef.value = null
         }
     }
 }
