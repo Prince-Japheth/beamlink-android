@@ -9,8 +9,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.BeamLinkApplication
@@ -33,6 +41,9 @@ class SyncForegroundService : Service() {
     private var collectJobs = mutableListOf<Job>()
     private var watcher: BackgroundClipboardWatcher? = null
     private val progressThrottle = HashMap<String, Pair<Long, Int>>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeRingtone: Ringtone? = null
+    private var stopRingRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -122,6 +133,10 @@ class SyncForegroundService : Service() {
                     graph.setStatusMessage(if (ok) "Ping sent!" else "Not connected.")
                 }
             }
+            ACTION_STOP_RING -> {
+                stopRinging()
+                cancelNotification(NOTIFICATION_ID_PING)
+            }
             ACTION_CANCEL_TRANSFER -> {
                 val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
                 val dirName = intent.getStringExtra(EXTRA_DIRECTION)
@@ -143,6 +158,7 @@ class SyncForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        stopRinging()
         watcher?.stop()
         collectJobs.forEach { it.cancel() }
         collectJobs.clear()
@@ -154,12 +170,10 @@ class SyncForegroundService : Service() {
 
     private fun handleSyncEvent(event: SyncEvent) {
         when (event) {
-            is SyncEvent.PingReceived -> showAlertNotification(
-                id = NOTIFICATION_ID_PING,
-                title = "Ping from ${event.from}",
-                body = event.message,
-                highPriority = true
-            )
+            is SyncEvent.PingReceived -> {
+                startRinging()
+                showPingNotification(event.from, event.message)
+            }
             is SyncEvent.PongReceived -> graph.setStatusMessage("${event.from}: ${event.message}")
             is SyncEvent.ClipboardTextReceived -> {
                 val prefs = graph.preferences.value
@@ -382,6 +396,77 @@ class SyncForegroundService : Service() {
         }
     }
 
+    private fun startRinging() {
+        stopRinging()
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        runCatching {
+            val ringtone = RingtoneManager.getRingtone(applicationContext, uri)
+            if (ringtone != null) {
+                ringtone.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ringtone.isLooping = true
+                }
+                ringtone.play()
+                activeRingtone = ringtone
+            }
+        }
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 500, 350, 500, 350), 0)
+            )
+        }
+        val autoStop = Runnable { stopRinging() }
+        stopRingRunnable = autoStop
+        mainHandler.postDelayed(autoStop, 15_000L)
+    }
+
+    private fun stopRinging() {
+        stopRingRunnable?.let { mainHandler.removeCallbacks(it) }
+        stopRingRunnable = null
+        runCatching { activeRingtone?.stop() }
+        activeRingtone = null
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.cancel()
+        }
+    }
+
+    private fun showPingNotification(from: String, message: String) {
+        val stopIntent = PendingIntent.getService(
+            this,
+            NOTIFICATION_ID_PING,
+            Intent(this, SyncForegroundService::class.java).apply { action = ACTION_STOP_RING },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setContentTitle("Ringing from $from")
+            .setContentText(message)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setDeleteIntent(stopIntent)
+            .addAction(0, "Stop Ringing", stopIntent)
+            .build()
+        updateNotification(NOTIFICATION_ID_PING, notification)
+    }
+
     private fun showAlertNotification(id: Int, title: String, body: String, highPriority: Boolean) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
         val notification = NotificationCompat.Builder(this, channel)
@@ -444,11 +529,18 @@ class SyncForegroundService : Service() {
                     manager.cancel(sbn.id)
                 }
             }
+            // Stop any active ringtone/vibration when user opens the app
+            runCatching {
+                context.startService(
+                    Intent(context, SyncForegroundService::class.java).apply { action = ACTION_STOP_RING }
+                )
+            }
         }
 
         const val ACTION_START = "com.beamlink.mobile.START"
         const val ACTION_RECONNECT = "com.beamlink.mobile.RECONNECT"
         const val ACTION_PING = "com.beamlink.mobile.PING"
+        const val ACTION_STOP_RING = "com.beamlink.mobile.STOP_RING"
         const val ACTION_SEND_TEXT = "com.beamlink.mobile.SEND_TEXT"
         const val ACTION_SEND_STAGED_FILE = "com.beamlink.mobile.SEND_STAGED_FILE"
         const val ACTION_CANCEL_TRANSFER = "com.beamlink.mobile.CANCEL_TRANSFER"
