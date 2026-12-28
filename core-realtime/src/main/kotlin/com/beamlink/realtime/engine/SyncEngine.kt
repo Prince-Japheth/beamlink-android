@@ -16,6 +16,8 @@ import com.beamlink.protocol.model.HelloPayload
 import com.beamlink.protocol.model.PairedDevice
 import com.beamlink.protocol.model.PingPayload
 import com.beamlink.protocol.model.PongPayload
+import com.beamlink.protocol.model.RemoteControlEvent
+import com.beamlink.protocol.model.RemoteControlPayload
 import com.beamlink.protocol.model.RtcAnswerPayload
 import com.beamlink.protocol.model.RtcIcePayload
 import com.beamlink.protocol.model.RtcOfferPayload
@@ -74,6 +76,7 @@ sealed interface SyncEvent {
     data class RtcIceReceived(val from: String, val payload: RtcIcePayload) : SyncEvent
     data class ScreenShareStopped(val from: String, val payload: ScreenShareStopPayload) : SyncEvent
     data class ScreenShareRequested(val from: String, val payload: ScreenShareRequestPayload) : SyncEvent
+    data class RemoteControlReceived(val from: String, val event: RemoteControlEvent) : SyncEvent
     data class StatusError(val message: String) : SyncEvent
 }
 
@@ -184,6 +187,9 @@ class SyncEngine(
     fun sendScreenShareStop(payload: ScreenShareStopPayload): Boolean = sendControl(ControlMessage.ScreenShareStop(payload))
     fun sendScreenShareRequest(payload: ScreenShareRequestPayload = ScreenShareRequestPayload()): Boolean =
         sendControl(ControlMessage.ScreenShareRequest(payload))
+
+    fun sendRemoteControl(event: RemoteControlEvent): Boolean =
+        sendControl(ControlMessage.RemoteControl(RemoteControlPayload(event = event)))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -495,6 +501,7 @@ class SyncEngine(
             is ControlMessage.RtcIce -> _events.tryEmit(SyncEvent.RtcIceReceived(senderName, message.payload))
             is ControlMessage.ScreenShareStop -> _events.tryEmit(SyncEvent.ScreenShareStopped(senderName, message.payload))
             is ControlMessage.ScreenShareRequest -> _events.tryEmit(SyncEvent.ScreenShareRequested(senderName, message.payload))
+            is ControlMessage.RemoteControl -> _events.tryEmit(SyncEvent.RemoteControlReceived(senderName, message.payload.event))
         }
     }
 
