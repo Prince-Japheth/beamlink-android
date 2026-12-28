@@ -310,6 +310,28 @@ class SyncForegroundService : Service() {
                     highPriority = false
                 )
             }
+            is SyncEvent.RtcOfferReceived -> {
+                val prefs = graph.preferences.value
+                graph.setStatusMessage("Incoming screen share from ${event.from}...")
+                graph.screenShare.handleRemoteOffer(
+                    payload = event.payload,
+                    turnUrl = prefs.turnUrl,
+                    turnUsername = prefs.turnUsername,
+                    turnPassword = prefs.turnPassword
+                )
+                val viewerIntent = Intent(this, com.beamlink.mobile.screenshare.ScreenShareViewerActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { startActivity(viewerIntent) }
+            }
+            is SyncEvent.RtcAnswerReceived -> graph.screenShare.handleRemoteAnswer(event.payload)
+            is SyncEvent.RtcIceReceived -> graph.screenShare.handleRemoteIce(event.payload)
+            is SyncEvent.ScreenShareStopped -> {
+                graph.screenShare.handleRemoteStop(event.payload)
+                runCatching {
+                    stopService(Intent(this, com.beamlink.mobile.screenshare.ScreenShareService::class.java))
+                }
+            }
             is SyncEvent.StatusError -> graph.setStatusMessage(event.message)
         }
     }
