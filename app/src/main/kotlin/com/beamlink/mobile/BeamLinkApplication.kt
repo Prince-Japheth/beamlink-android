@@ -192,5 +192,9 @@ class AppGraph(val app: Application) {
     fun appendRecent(record: TransferRecord) {
         _recentTransfers.value = (listOf(record) + _recentTransfers.value.filterNot { it.id == record.id }).take(15)
     }
+
+    fun clearRecent() {
+        _recentTransfers.value = emptyList()
+    }
 }
 
