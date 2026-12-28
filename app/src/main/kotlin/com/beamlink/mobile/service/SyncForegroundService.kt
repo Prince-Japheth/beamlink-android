@@ -426,9 +426,6 @@ class SyncForegroundService : Service() {
                 VibrationEffect.createWaveform(longArrayOf(0, 500, 350, 500, 350), 0)
             )
         }
-        val autoStop = Runnable { stopRinging() }
-        stopRingRunnable = autoStop
-        mainHandler.postDelayed(autoStop, 15_000L)
     }
 
     private fun stopRinging() {
@@ -445,6 +442,8 @@ class SyncForegroundService : Service() {
             }
             vibrator?.cancel()
         }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(NOTIFICATION_ID_PING)
     }
 
     private fun showPingNotification(from: String, message: String) {
@@ -454,13 +453,23 @@ class SyncForegroundService : Service() {
             Intent(this, SyncForegroundService::class.java).apply { action = ACTION_STOP_RING },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val openIntent = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID_PING + 1,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_tile_clipboard)
             .setContentTitle("Ringing from $from")
             .setContentText(message)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(openIntent)
             .setDeleteIntent(stopIntent)
             .addAction(0, "Stop Ringing", stopIntent)
             .build()
