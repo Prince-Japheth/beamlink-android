@@ -340,10 +340,14 @@ class ScreenShareManager(
     fun handleRemoteStop(payload: ScreenShareStopPayload) {
         if (payload.sessionId == "init-failed") {
             Log.w(TAG, "Remote screen share init failed: ${payload.reason}")
+            stop()
             onSessionStopped(payload.reason)
             return
         }
-        if (payload.sessionId != activeSessionId) return
+        val matches = payload.sessionId == activeSessionId ||
+            payload.sessionId == "stop-any" ||
+            activeSessionId == null
+        if (!matches) return
         stop()
         onSessionStopped(payload.reason)
     }
@@ -356,13 +360,15 @@ class ScreenShareManager(
     }
 
     fun stop(): ScreenShareStopPayload? {
-        val sid = activeSessionId
+        val sid = activeSessionId ?: "stop-any"
+        // Send instant stop over WebRTC control DataChannel before tearing down the PC
+        runCatching { sendControlEvent(RemoteControlEvent(kind = "stop")) }
         activeSessionId = null
         _remoteVideoTrack.value = null
         _role.value = ScreenShareRole.IDLE
         _status.value = "Idle"
         executor.execute { stopInternal() }
-        return sid?.let { ScreenShareStopPayload(sessionId = it) }
+        return ScreenShareStopPayload(sessionId = sid)
     }
 
     private fun stopInternal(preserveViewingSessionId: String? = null) {
@@ -584,6 +590,11 @@ class ScreenShareManager(
                 if (event.text == "show") {
                     _imeShowRequests.tryEmit(Unit)
                 }
+                return
+            }
+            if (event.kind == "stop") {
+                stop()
+                onSessionStopped("Screen share stopped by Mac.")
                 return
             }
             BeamLinkAccessibilityService.instance?.executeControlEvent(event)
