@@ -12,6 +12,7 @@ object ProtocolConstants {
     const val EVENT_CHUNK = "bl_chunk"
     const val INLINE_TEXT_LIMIT_BYTES = 110_000
     const val CHUNK_SIZE_BYTES = 98_304 // 96 KB raw -> ~131 KB JSON frame
+    const val LOCAL_ONLY_THRESHOLD_BYTES = 20L * 1_048_576L // 20 MB+ must use local LAN only
     const val CHUNK_PACE_MS = 45L
     const val REPLAY_WINDOW_MS = 300_000L
     const val REPLAY_CACHE_CAPACITY = 512
