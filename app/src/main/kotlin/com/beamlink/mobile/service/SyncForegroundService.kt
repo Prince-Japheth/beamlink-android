@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.service
+package com.beamlink.mobile.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,24 +12,24 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.kdeonline.mobile.AppGraph
-import com.kdeonline.mobile.KDEOnlineApplication
-import com.kdeonline.mobile.R
-import com.kdeonline.mobile.trampoline.ClipboardTrampolineActivity
-import com.kdeonline.mobile.ui.MainActivity
-import com.kdeonline.protocol.model.ConnectionState
-import com.kdeonline.protocol.model.TransferDirection
-import com.kdeonline.protocol.model.TransferKind
-import com.kdeonline.protocol.model.TransferRecord
-import com.kdeonline.protocol.model.TransferStatus
-import com.kdeonline.realtime.engine.SyncEvent
+import com.beamlink.mobile.AppGraph
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.R
+import com.beamlink.mobile.trampoline.ClipboardTrampolineActivity
+import com.beamlink.mobile.ui.MainActivity
+import com.beamlink.protocol.model.ConnectionState
+import com.beamlink.protocol.model.TransferDirection
+import com.beamlink.protocol.model.TransferKind
+import com.beamlink.protocol.model.TransferRecord
+import com.beamlink.protocol.model.TransferStatus
+import com.beamlink.realtime.engine.SyncEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
 class SyncForegroundService : Service() {
-    private val graph: AppGraph by lazy { (application as KDEOnlineApplication).appGraph }
+    private val graph: AppGraph by lazy { (application as BeamLinkApplication).appGraph }
     private var collectJobs = mutableListOf<Job>()
     private var watcher: BackgroundClipboardWatcher? = null
 
@@ -269,7 +269,7 @@ class SyncForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_tile_clipboard)
-            .setContentTitle("KDE Online")
+            .setContentTitle("BeamLink")
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -309,20 +309,20 @@ class SyncForegroundService : Service() {
     }
 
     companion object {
-        const val CHANNEL_STATUS = "kdeonline_status"
-        const val CHANNEL_TRANSFERS = "kdeonline_transfers"
-        const val CHANNEL_ALERTS = "kdeonline_alerts"
+        const val CHANNEL_STATUS = "beamlink_status"
+        const val CHANNEL_TRANSFERS = "beamlink_transfers"
+        const val CHANNEL_ALERTS = "beamlink_alerts"
 
         private const val NOTIFICATION_ID_STATUS = 1001
         private const val NOTIFICATION_ID_CLIP = 1002
         private const val NOTIFICATION_ID_TRANSFER = 1003
         private const val NOTIFICATION_ID_PING = 1004
 
-        const val ACTION_START = "com.kdeonline.mobile.START"
-        const val ACTION_RECONNECT = "com.kdeonline.mobile.RECONNECT"
-        const val ACTION_PING = "com.kdeonline.mobile.PING"
-        const val ACTION_SEND_TEXT = "com.kdeonline.mobile.SEND_TEXT"
-        const val ACTION_SEND_STAGED_FILE = "com.kdeonline.mobile.SEND_STAGED_FILE"
+        const val ACTION_START = "com.beamlink.mobile.START"
+        const val ACTION_RECONNECT = "com.beamlink.mobile.RECONNECT"
+        const val ACTION_PING = "com.beamlink.mobile.PING"
+        const val ACTION_SEND_TEXT = "com.beamlink.mobile.SEND_TEXT"
+        const val ACTION_SEND_STAGED_FILE = "com.beamlink.mobile.SEND_STAGED_FILE"
 
         const val EXTRA_TEXT = "extra_text"
         const val EXTRA_FORCE_NOTIFY = "extra_force_notify"
