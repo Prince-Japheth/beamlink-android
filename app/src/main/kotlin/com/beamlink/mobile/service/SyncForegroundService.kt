@@ -401,12 +401,19 @@ class SyncForegroundService : Service() {
 
     private fun createChannels() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        // Clean up legacy badge-enabled status/progress channels so updated setShowBadge(false) takes effect immediately.
+        manager.deleteNotificationChannel("beamlink_status")
+        manager.deleteNotificationChannel("beamlink_progress")
+
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_STATUS, "Sync Status", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_STATUS, "Sync Status", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+            }
         )
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_PROGRESS, "Transfer Progress", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
+                setShowBadge(false)
             }
         )
         manager.createNotificationChannel(
@@ -418,8 +425,8 @@ class SyncForegroundService : Service() {
     }
 
     companion object {
-        const val CHANNEL_STATUS = "beamlink_status"
-        const val CHANNEL_PROGRESS = "beamlink_progress"
+        const val CHANNEL_STATUS = "beamlink_status_v2"
+        const val CHANNEL_PROGRESS = "beamlink_progress_v2"
         const val CHANNEL_TRANSFERS = "beamlink_transfers"
         const val CHANNEL_ALERTS = "beamlink_alerts"
 
@@ -428,6 +435,16 @@ class SyncForegroundService : Service() {
         private const val NOTIFICATION_ID_TRANSFER = 1003
         private const val NOTIFICATION_ID_PING = 1004
         private const val NOTIFICATION_ID_PROGRESS_BASE = 2000
+
+        /** Clears delivered alert/transfer notifications so the launcher badge resets when the user opens the app. */
+        fun clearAlertNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            for (sbn in manager.activeNotifications) {
+                if (sbn.id != NOTIFICATION_ID_STATUS && sbn.notification.channelId != CHANNEL_PROGRESS) {
+                    manager.cancel(sbn.id)
+                }
+            }
+        }
 
         const val ACTION_START = "com.beamlink.mobile.START"
         const val ACTION_RECONNECT = "com.beamlink.mobile.RECONNECT"
