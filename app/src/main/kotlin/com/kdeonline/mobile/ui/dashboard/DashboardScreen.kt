@@ -1,0 +1,273 @@
+package com.kdeonline.mobile.ui.dashboard
+
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPasteGo
+import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.kdeonline.mobile.AppGraph
+import com.kdeonline.mobile.R
+import com.kdeonline.mobile.service.SyncForegroundService
+import com.kdeonline.mobile.tile.ShareClipboardTileService
+import com.kdeonline.mobile.trampoline.ClipboardTrampolineActivity
+import com.kdeonline.protocol.model.ConnectionState
+import com.kdeonline.protocol.model.TransferKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@Composable
+fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
+    val context = LocalContext.current
+    val connectionState by graph.engine.connectionState.collectAsState()
+    val peers by graph.engine.peers.collectAsState()
+    val prefs by graph.preferences.collectAsState()
+    val active by graph.activeTransfers.collectAsState()
+    val recent by graph.recentTransfers.collectAsState()
+    val lastMessage by graph.lastStatusMessage.collectAsState()
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            graph.scope.launch(Dispatchers.IO) {
+                val staged = graph.storage.stageUri(uri)
+                if (staged != null) {
+                    val kind = if (staged.mimeType.startsWith("image/")) {
+                        TransferKind.CLIPBOARD_IMAGE
+                    } else {
+                        TransferKind.SHARE_MEDIA
+                    }
+                    runCatching {
+                        graph.engine.sendFile(
+                            file = staged.file,
+                            kind = kind,
+                            fileName = staged.fileName,
+                            mimeType = staged.mimeType,
+                            putInClipboard = true,
+                            deleteWhenFinished = true
+                        )
+                    }.onFailure {
+                        graph.setStatusMessage("Send failed: ${it.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("KDE Online", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = when {
+                            connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() ->
+                                "Connected to ${peers.first().name}"
+                            connectionState == ConnectionState.CONNECTED ->
+                                "Connected to relay • waiting for Mac"
+                            else -> connectionState.label
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (connectionState == ConnectionState.CONNECTED) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    Text(
+                        text = "Key Fingerprint: ${graph.fingerprint}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (peers.isEmpty() && graph.pairingCode.isEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(onClick = onOpenPairing) {
+                            Text("Pair with Mac")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        context.startActivity(Intent(context, ClipboardTrampolineActivity::class.java))
+                    }
+                ) {
+                    Icon(Icons.Default.ContentPasteGo, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Send Clip")
+                }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    onClick = { filePicker.launch(arrayOf("*/*")) }
+                ) {
+                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Send Media")
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    onClick = { SyncForegroundService.start(context, SyncForegroundService.ACTION_PING) }
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Ping Mac")
+                }
+                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    onClick = { requestAddQuickSettingsTile(context) }
+                ) {
+                    Icon(Icons.Default.DashboardCustomize, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Add Tile")
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-sync clipboard", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Mac → Phone is automatic; tap tile/notification for Phone → Mac.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.autoSyncEnabled,
+                        onCheckedChange = { graph.updatePreferences(prefs.copy(autoSyncEnabled = it)) }
+                    )
+                }
+            }
+        }
+
+        if (!lastMessage.isNullOrBlank()) {
+            item {
+                Text(
+                    text = lastMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (active.isNotEmpty()) {
+            item {
+                Text("Active Transfers", style = MaterialTheme.typography.titleSmall)
+            }
+            items(active, key = { it.id }) { record ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(record.fileName, style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(progress = { record.progress }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+
+        if (recent.isNotEmpty()) {
+            item {
+                Text("Recent Activity", style = MaterialTheme.typography.titleSmall)
+            }
+            items(recent, key = { it.id }) { record ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(record.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        if (!record.textPreview.isNullOrBlank()) {
+                            Text(
+                                text = record.textPreview.orEmpty().take(120),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun requestAddQuickSettingsTile(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val statusBar = context.getSystemService(StatusBarManager::class.java)
+        statusBar?.requestAddTileService(
+            ComponentName(context, ShareClipboardTileService::class.java),
+            context.getString(R.string.tile_label),
+            Icon.createWithResource(context, R.drawable.ic_tile_clipboard),
+            context.mainExecutor
+        ) { result ->
+            val msg = when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Added to Quick Settings!"
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Tile is already in Quick Settings."
+                else -> "Tile request dismissed."
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    } else {
+        Toast.makeText(
+            context,
+            "Swipe down Quick Settings, tap Edit, and drag 'Send Clipboard' in.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}

@@ -22,7 +22,7 @@ object PathSanitizer {
         while (cleaned.contains("..")) {
             cleaned = cleaned.replace("..", "_")
         }
-        cleaned = cleaned.trim('.', ' ')
+        cleaned = cleaned.trim('.', '_', ' ')
         if (cleaned.isEmpty()) return fallback
 
         if (cleaned.length > MAX_FILE_NAME_LENGTH) {
