@@ -182,6 +182,8 @@ class LocalLanTransport(
                 val beacon = runCatching { json.decodeFromString(Beacon.serializer(), text) }.getOrNull() ?: continue
                 if (beacon.v != 1 || beacon.sid == deviceId || beacon.port <= 0) continue
                 if (beacon.t != channelTopic) continue
+                // Deterministic tie-breaker so only one side dials (prevents simultaneous connect/clobber race).
+                if (deviceId >= beacon.sid) continue
                 if (isConnected || !dialing.compareAndSet(false, true)) continue
 
                 val remoteIp = packet.address
@@ -218,7 +220,7 @@ class LocalLanTransport(
                         }
                     }
                 }
-                delay(2_500L)
+                delay(1_500L)
             }
         }
     }
