@@ -71,6 +71,12 @@ class KeystoreSecretStore(context: Context) {
         prefs.edit().putBoolean(KEY_SEEN_QUICK_TILE_HINT, true).apply()
     }
 
+    fun hasDismissedSetupChecklist(): Boolean = prefs.getBoolean(KEY_DISMISSED_SETUP_CHECKLIST, false)
+
+    fun setSetupChecklistDismissed() {
+        prefs.edit().putBoolean(KEY_DISMISSED_SETUP_CHECKLIST, true).apply()
+    }
+
     fun loadPreferences(): SyncPreferences = SyncPreferences(
         autoSyncEnabled = prefs.getBoolean("auto_sync", true),
         syncText = prefs.getBoolean("sync_text", true),
@@ -146,6 +152,7 @@ class KeystoreSecretStore(context: Context) {
         private const val KEY_SUPABASE_URL = "supabase_url"
         private const val KEY_SUPABASE_KEY = "supabase_key_enc"
         private const val KEY_SEEN_QUICK_TILE_HINT = "seen_quick_tile_hint"
+        private const val KEY_DISMISSED_SETUP_CHECKLIST = "dismissed_setup_checklist"
     }
 }
 
