@@ -93,6 +93,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val recent by graph.recentTransfers.collectAsState()
     val lastMessage by graph.lastStatusMessage.collectAsState()
     val shareRole by graph.screenShare.role.collectAsState()
+    val quickTileHintSeen by graph.quickTileHintSeen.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     DisposableEffect(lifecycleOwner) {
@@ -257,6 +258,86 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     }
                     if (peers.isEmpty()) {
                         AppleChevron()
+                    }
+                }
+            }
+        }
+
+        // First-time visitor notice introducing the Quick Panel Send Clipboard tile (flat Apple HIG card)
+        if (!quickTileHintSeen) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                AppleGroupedSection {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AppleIconBadge(
+                                iconRes = R.drawable.ic_sax_element_plus,
+                                backgroundColor = c.blue,
+                                size = 34.dp
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Quick Panel Shortcut",
+                                    color = c.label,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Add Send Clipboard to your Quick Settings panel to beam screenshots or text to your Mac anytime.",
+                                    color = c.secondaryLabel,
+                                    fontSize = 13.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.blue)
+                                    .clickable {
+                                        graph.markQuickTileHintSeen()
+                                        requestAddQuickSettingsTile(context)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Add to Quick Panel",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.secondaryFill)
+                                    .clickable { graph.markQuickTileHintSeen() }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Got it",
+                                    color = c.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }
