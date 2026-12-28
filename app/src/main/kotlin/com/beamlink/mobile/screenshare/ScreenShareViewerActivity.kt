@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -394,59 +395,73 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         )
                     }
 
-                    // Compact flat top HUD bar — evenly justified across the full width in both orientations
+                    // Centered floating frosted iOS-style capsule toolbar (not stretched edge-to-edge)
                     if (showControls) {
-                        Column(
+                        Row(
                             modifier = Modifier
-                                .fillMaxWidth()
                                 .align(Alignment.TopCenter)
-                                .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xFF1C1C1E).copy(alpha = 0.80f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            ToolbarSegment(label = if (isFillActive) "Fit" else "Fill") {
+                                if (isFillActive) resetFit() else applyFill()
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(label = if (isPortrait) "Land" else "Port") {
+                                requestedOrientation = if (isPortrait) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                }
+                            }
+                            if (zoomScale > 1.04f) {
+                                ToolbarDivider()
+                                ToolbarSegment(
+                                    label = String.format(java.util.Locale.US, "%.1f×", zoomScale),
+                                    tint = Color(0xFF64D2FF)
+                                ) {
+                                    resetFit()
+                                }
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(
+                                label = "Keys",
+                                tint = if (showKeyboard) Color(0xFF0A84FF) else Color.White
                             ) {
-                                PillAction(
-                                    label = if (isFillActive) "Fit" else "Fill",
-                                    bg = Color(0xFF2C2C2E)
-                                ) {
-                                    if (isFillActive) resetFit() else applyFill()
-                                }
-                                PillAction(
-                                    label = if (isPortrait) "Landscape" else "Portrait",
-                                    bg = Color(0xFF2C2C2E)
-                                ) {
-                                    requestedOrientation = if (isPortrait) {
-                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    } else {
-                                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                showKeyboard = !showKeyboard
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(
+                                label = if (muted) "Unmute" else "Mute",
+                                tint = if (muted) Color(0xFFFF9F0A) else Color.White
+                            ) {
+                                muted = !muted
+                                graph.screenShare.isRemoteAudioMuted = muted
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(label = "Hide") {
+                                showControls = false
+                            }
+                            Spacer(Modifier.width(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(Color(0xFFFF3B30))
+                                    .pointerInput(Unit) {
+                                        detectTapGestures {
+                                            graph.stopScreenShare()
+                                            finish()
+                                        }
                                     }
-                                }
-                                if (zoomScale > 1.04f) {
-                                    PillAction(
-                                        label = String.format(java.util.Locale.US, "%.1f×", zoomScale),
-                                        bg = Color(0xFF3A3A3C)
-                                    ) {
-                                        resetFit()
-                                    }
-                                }
-                                PillAction(label = if (showKeyboard) "Hide Keys" else "Keys", bg = Color(0xFF2C2C2E)) {
-                                    showKeyboard = !showKeyboard
-                                }
-                                PillAction(label = if (muted) "Unmute" else "Mute", bg = Color(0xFF2C2C2E)) {
-                                    muted = !muted
-                                    graph.screenShare.isRemoteAudioMuted = muted
-                                }
-                                PillAction(label = "Hide", bg = Color(0xFF2C2C2E)) {
-                                    showControls = false
-                                }
-                                PillAction(label = "Stop", bg = Color(0xFFFF3B30)) {
-                                    graph.stopScreenShare()
-                                    finish()
-                                }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("End", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     } else {
@@ -523,6 +538,23 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         }
                     }
 
+                    // Vertical mouse scroll wheel strip on the right edge (sends real CGEvent scroll to Mac)
+                    if (!showGhostTour) {
+                        MacScrollWheelStrip(
+                            onScrollDelta = { dy ->
+                                graph.screenShare.sendControlEvent(
+                                    RemoteControlEvent(kind = "scroll", dy = dy)
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    end = 10.dp,
+                                    bottom = if (showKeyboard && showControls) 96.dp else 0.dp
+                                )
+                        )
+                    }
+
                     // Floating draggable Pan / Mouse FAB (flat circular button, outside the toolbar)
                     if (!showGhostTour && viewSize.width > 1 && viewSize.height > 1) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -577,6 +609,89 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         ScreenShareGhostTour(onDismiss = { showGhostTour = false })
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarSegment(
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .pointerInput(Unit) { detectTapGestures { onClick() } }
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ToolbarDivider() {
+    Box(
+        modifier = Modifier
+            .width(0.5.dp)
+            .height(14.dp)
+            .background(Color.White.copy(alpha = 0.16f))
+    )
+}
+
+@Composable
+private fun MacScrollWheelStrip(
+    onScrollDelta: (Double) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    val latestOnScroll by rememberUpdatedState(onScrollDelta)
+
+    Box(
+        modifier = modifier
+            .width(30.dp)
+            .height(184.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color(0xFF1C1C1E).copy(alpha = 0.68f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(15.dp))
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    scrollOffsetPx = (scrollOffsetPx + dragAmount.y) % 14f
+                    val dy = (dragAmount.y * 0.22).toDouble().coerceIn(-3.5, 3.5)
+                    if (abs(dy) >= 0.05) {
+                        latestOnScroll(dy)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 14.dp)
+                .clipToBounds(),
+            verticalArrangement = Arrangement.spacedBy(11.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            repeat(11) { idx ->
+                val center = idx == 5
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(0, scrollOffsetPx.roundToInt()) }
+                        .width(if (center) 16.dp else 10.dp)
+                        .height(1.5.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(Color.White.copy(alpha = if (center) 0.55f else 0.24f))
+                )
             }
         }
     }
