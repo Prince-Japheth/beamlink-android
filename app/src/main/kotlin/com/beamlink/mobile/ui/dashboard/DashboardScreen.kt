@@ -299,6 +299,21 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     }
                     ScreenShareRole.IDLE -> {
                         AppleListRow(
+                            title = "View Mac Screen",
+                            subtitle = "Landscape • touch & keyboard control",
+                            leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.blue) },
+                            trailing = { AppleChevron() },
+                            onClick = {
+                                if (peers.isEmpty()) {
+                                    Toast.makeText(context, "Connect your Mac first.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    graph.engine.sendScreenShareRequest()
+                                    graph.setStatusMessage("Requesting Mac screen...")
+                                }
+                            }
+                        )
+                        AppleListDivider(startIndent = 57.dp)
+                        AppleListRow(
                             title = "Share Screen to Mac",
                             subtitle = "Video & device audio via WebRTC",
                             leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
