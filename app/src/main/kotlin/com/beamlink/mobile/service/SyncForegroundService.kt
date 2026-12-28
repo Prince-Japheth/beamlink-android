@@ -300,11 +300,17 @@ class SyncForegroundService : Service() {
                     )
                 )
                 graph.setStatusMessage("Received ${completed.fileName} from ${event.from}.")
+                val tapIntent = buildOpenFilePendingIntent(
+                    requestCode = progressNotificationId(completed.transferId),
+                    localUri = localUri,
+                    mimeType = completed.mimeType
+                )
                 showAlertNotification(
                     id = progressNotificationId(completed.transferId),
                     title = "Received from ${event.from}",
                     body = "${completed.fileName} (${formatBytes(completed.totalBytes)})",
-                    highPriority = false
+                    highPriority = false,
+                    contentIntent = tapIntent
                 )
             }
             is SyncEvent.OutgoingCompleted -> {
@@ -501,6 +507,7 @@ class SyncForegroundService : Service() {
             .setContentText("${formatBytes(bytes)} / ${formatBytes(total)} ($pct%)")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setContentIntent(buildOpenAppPendingIntent(progressNotificationId(record.id)))
             .setProgress(100, pct, total <= 0L)
             .addAction(0, "Cancel", cancelIntent)
             .build()
@@ -605,13 +612,51 @@ class SyncForegroundService : Service() {
         updateNotification(NOTIFICATION_ID_PING, notification)
     }
 
-    private fun showAlertNotification(id: Int, title: String, body: String, highPriority: Boolean) {
+    private fun buildOpenAppPendingIntent(requestCode: Int): PendingIntent {
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            openApp,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildOpenFilePendingIntent(requestCode: Int, localUri: String?, mimeType: String): PendingIntent {
+        if (!localUri.isNullOrBlank()) {
+            val uri = android.net.Uri.parse(localUri)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType.ifBlank { "*/*" })
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (viewIntent.resolveActivity(packageManager) != null) {
+                return PendingIntent.getActivity(
+                    this,
+                    requestCode,
+                    viewIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+        }
+        return buildOpenAppPendingIntent(requestCode)
+    }
+
+    private fun showAlertNotification(
+        id: Int,
+        title: String,
+        body: String,
+        highPriority: Boolean,
+        contentIntent: PendingIntent? = null
+    ) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
         val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_tile_clipboard)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
+            .setContentIntent(contentIntent ?: buildOpenAppPendingIntent(id))
             .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
         updateNotification(id, notification)
