@@ -105,6 +105,37 @@ data class TransferCancelPayload(
     val reason: String
 )
 
+@Serializable
+data class RtcOfferPayload(
+    val type: String = "rtc_offer",
+    val sessionId: String,
+    val sdp: String,
+    val hasAudio: Boolean = true
+)
+
+@Serializable
+data class RtcAnswerPayload(
+    val type: String = "rtc_answer",
+    val sessionId: String,
+    val sdp: String
+)
+
+@Serializable
+data class RtcIcePayload(
+    val type: String = "rtc_ice",
+    val sessionId: String,
+    val candidate: String,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int
+)
+
+@Serializable
+data class ScreenShareStopPayload(
+    val type: String = "screen_share_stop",
+    val sessionId: String,
+    val reason: String = "Stopped by user"
+)
+
 val WireJson: Json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
@@ -119,6 +150,10 @@ sealed interface ControlMessage {
     data class TransferAck(val payload: TransferAckPayload) : ControlMessage
     data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
     data class TransferCancel(val payload: TransferCancelPayload) : ControlMessage
+    data class RtcOffer(val payload: RtcOfferPayload) : ControlMessage
+    data class RtcAnswer(val payload: RtcAnswerPayload) : ControlMessage
+    data class RtcIce(val payload: RtcIcePayload) : ControlMessage
+    data class ScreenShareStop(val payload: ScreenShareStopPayload) : ControlMessage
 
     fun encodeToString(): String = when (this) {
         is Hello -> WireJson.encodeToString(HelloPayload.serializer(), payload)
@@ -129,6 +164,10 @@ sealed interface ControlMessage {
         is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
         is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
         is TransferCancel -> WireJson.encodeToString(TransferCancelPayload.serializer(), payload)
+        is RtcOffer -> WireJson.encodeToString(RtcOfferPayload.serializer(), payload)
+        is RtcAnswer -> WireJson.encodeToString(RtcAnswerPayload.serializer(), payload)
+        is RtcIce -> WireJson.encodeToString(RtcIcePayload.serializer(), payload)
+        is ScreenShareStop -> WireJson.encodeToString(ScreenShareStopPayload.serializer(), payload)
     }
 
     companion object {
@@ -144,6 +183,10 @@ sealed interface ControlMessage {
                 "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
                 "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
                 "transfer_cancel" -> TransferCancel(WireJson.decodeFromString(TransferCancelPayload.serializer(), json))
+                "rtc_offer" -> RtcOffer(WireJson.decodeFromString(RtcOfferPayload.serializer(), json))
+                "rtc_answer" -> RtcAnswer(WireJson.decodeFromString(RtcAnswerPayload.serializer(), json))
+                "rtc_ice" -> RtcIce(WireJson.decodeFromString(RtcIcePayload.serializer(), json))
+                "screen_share_stop" -> ScreenShareStop(WireJson.decodeFromString(ScreenShareStopPayload.serializer(), json))
                 else -> error("Unknown control message type: $type")
             }
         }
