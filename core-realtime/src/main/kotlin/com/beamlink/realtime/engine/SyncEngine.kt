@@ -16,6 +16,10 @@ import com.beamlink.protocol.model.HelloPayload
 import com.beamlink.protocol.model.PairedDevice
 import com.beamlink.protocol.model.PingPayload
 import com.beamlink.protocol.model.PongPayload
+import com.beamlink.protocol.model.RtcAnswerPayload
+import com.beamlink.protocol.model.RtcIcePayload
+import com.beamlink.protocol.model.RtcOfferPayload
+import com.beamlink.protocol.model.ScreenShareStopPayload
 import com.beamlink.protocol.model.TransferCancelPayload
 import com.beamlink.protocol.model.TransferDirection
 import com.beamlink.protocol.model.TransferKind
@@ -62,6 +66,10 @@ sealed interface SyncEvent {
     data class OutgoingCompleted(val id: String) : SyncEvent
     data class TransferCancelled(val id: String, val reason: String) : SyncEvent
     data class TransferFailed(val id: String, val reason: String) : SyncEvent
+    data class RtcOfferReceived(val from: String, val payload: RtcOfferPayload) : SyncEvent
+    data class RtcAnswerReceived(val from: String, val payload: RtcAnswerPayload) : SyncEvent
+    data class RtcIceReceived(val from: String, val payload: RtcIcePayload) : SyncEvent
+    data class ScreenShareStopped(val from: String, val payload: ScreenShareStopPayload) : SyncEvent
     data class StatusError(val message: String) : SyncEvent
 }
 
@@ -148,6 +156,11 @@ class SyncEngine(
     fun sendPing(message: String = "Ping from $deviceName"): Boolean {
         return sendControl(ControlMessage.Ping(PingPayload(message = message)))
     }
+
+    fun sendRtcOffer(payload: RtcOfferPayload): Boolean = sendControl(ControlMessage.RtcOffer(payload))
+    fun sendRtcAnswer(payload: RtcAnswerPayload): Boolean = sendControl(ControlMessage.RtcAnswer(payload))
+    fun sendRtcIce(payload: RtcIcePayload): Boolean = sendControl(ControlMessage.RtcIce(payload))
+    fun sendScreenShareStop(payload: ScreenShareStopPayload): Boolean = sendControl(ControlMessage.ScreenShareStop(payload))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -373,6 +386,10 @@ class SyncEngine(
                 receiver.cancel(message.payload.transferId)
                 _events.tryEmit(SyncEvent.TransferCancelled(message.payload.transferId, message.payload.reason))
             }
+            is ControlMessage.RtcOffer -> _events.tryEmit(SyncEvent.RtcOfferReceived(senderName, message.payload))
+            is ControlMessage.RtcAnswer -> _events.tryEmit(SyncEvent.RtcAnswerReceived(senderName, message.payload))
+            is ControlMessage.RtcIce -> _events.tryEmit(SyncEvent.RtcIceReceived(senderName, message.payload))
+            is ControlMessage.ScreenShareStop -> _events.tryEmit(SyncEvent.ScreenShareStopped(senderName, message.payload))
         }
     }
 
