@@ -171,7 +171,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 ) {
                     Icon(Icons.Default.DashboardCustomize, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Add Tile")
+                    Text("Pin QS Tile")
                 }
             }
         }
