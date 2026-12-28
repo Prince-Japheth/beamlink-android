@@ -16,8 +16,11 @@ import com.beamlink.protocol.model.RtcOfferPayload
 import com.beamlink.protocol.model.ScreenShareStopPayload
 import com.beamlink.protocol.model.WireJson
 import com.beamlink.protocol.util.SdpVideoTuning
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
@@ -95,6 +98,9 @@ class ScreenShareManager(
 
     private val _remoteVideoTrack = MutableStateFlow<VideoTrack?>(null)
     val remoteVideoTrack: StateFlow<VideoTrack?> = _remoteVideoTrack.asStateFlow()
+
+    private val _imeShowRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val imeShowRequests: SharedFlow<Unit> = _imeShowRequests.asSharedFlow()
 
     @Volatile var activeSessionId: String? = null
         private set
@@ -574,6 +580,12 @@ class ScreenShareManager(
             val event = runCatching {
                 WireJson.decodeFromString(RemoteControlEvent.serializer(), bytes.toString(Charsets.UTF_8))
             }.getOrNull() ?: return
+            if (event.kind == "ime") {
+                if (event.text == "show") {
+                    _imeShowRequests.tryEmit(Unit)
+                }
+                return
+            }
             BeamLinkAccessibilityService.instance?.executeControlEvent(event)
         }
     }
