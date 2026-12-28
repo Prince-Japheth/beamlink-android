@@ -457,6 +457,18 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 }
                 AppleListDivider(startIndent = 57.dp)
                 AppleListRow(
+                    title = "Remote Mouse, Media & Keys",
+                    subtitle = "Trackpad, volume, playback & keyboard",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
+                    trailing = { AppleChevron() },
+                    onClick = {
+                        context.startActivity(
+                            Intent(context, com.beamlink.mobile.remote.RemoteControlActivity::class.java)
+                        )
+                    }
+                )
+                AppleListDivider(startIndent = 57.dp)
+                AppleListRow(
                     title = "Remote Touch Control",
                     subtitle = if (touchControlEnabled) "Active" else "Off — Tap to enable",
                     leading = { AppleIconBadge(R.drawable.ic_sax_settings, if (touchControlEnabled) c.green else c.orange) },
