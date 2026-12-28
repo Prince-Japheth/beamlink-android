@@ -14,11 +14,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -26,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.R
+import com.beamlink.mobile.screenshare.BeamLinkAccessibilityService
 import com.beamlink.mobile.service.BackgroundClipboardWatcher
 import com.beamlink.mobile.ui.components.AppleChevron
 import com.beamlink.mobile.ui.components.AppleGroupedSection
@@ -55,6 +60,17 @@ fun SettingsScreen(graph: AppGraph) {
 
     val hasReadLogs = BackgroundClipboardWatcher.hasReadLogs(context)
     val hasOverlay = Settings.canDrawOverlays(context)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                touchControlEnabled = BeamLinkAccessibilityService.isEnabled
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -201,9 +217,26 @@ fun SettingsScreen(graph: AppGraph) {
         }
         AppleSectionFooter("Direct peer-to-peer STUN is used by default. Add TURN credentials only if cellular networks block direct connections.")
 
-        // Background Sync Permissions
-        AppleSectionHeader("Background Clipboard")
+        // Permissions & Control
+        AppleSectionHeader("Permissions & Control")
         AppleGroupedSection {
+            AppleListRow(
+                title = "Remote Touch Control",
+                subtitle = if (touchControlEnabled) "Active" else "Off — Tap to enable in Accessibility",
+                trailing = {
+                    Text(
+                        text = if (touchControlEnabled) "Active" else "Off",
+                        color = if (touchControlEnabled) c.green else c.orange,
+                        fontSize = 15.sp
+                    )
+                },
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                }
+            )
+            AppleListDivider()
             AppleListRow(
                 title = "READ_LOGS",
                 trailing = {
