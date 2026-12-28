@@ -1,4 +1,4 @@
-package com.kdeonline.realtime.phoenix
+package com.beamlink.realtime.phoenix
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
