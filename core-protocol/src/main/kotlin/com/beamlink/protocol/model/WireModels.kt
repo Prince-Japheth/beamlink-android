@@ -1,6 +1,6 @@
-package com.kdeonline.protocol.model
+package com.beamlink.protocol.model
 
-import com.kdeonline.protocol.config.ProtocolConstants
+import com.beamlink.protocol.config.ProtocolConstants
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
