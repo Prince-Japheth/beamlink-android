@@ -1,6 +1,6 @@
-package com.kdeonline.protocol
+package com.beamlink.protocol
 
-import com.kdeonline.protocol.util.PathSanitizer
+import com.beamlink.protocol.util.PathSanitizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
