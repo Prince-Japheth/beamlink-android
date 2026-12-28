@@ -190,7 +190,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(c.background),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             AppleLargeTitleHeader(title = "BeamLink")
