@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         }
 
         handleDebugPairingIntent(intent, graph)
+        com.beamlink.mobile.season.SeasonIcon.update(applicationContext)
         SyncForegroundService.start(this)
 
         setContent {
