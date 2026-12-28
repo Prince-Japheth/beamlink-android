@@ -136,6 +136,25 @@ data class ScreenShareStopPayload(
     val reason: String = "Stopped by user"
 )
 
+@Serializable
+data class ScreenShareRequestPayload(
+    val type: String = "screen_share_request",
+    val withAudio: Boolean = true
+)
+
+@Serializable
+data class RemoteControlEvent(
+    val kind: String,
+    val x: Double = 0.0,
+    val y: Double = 0.0,
+    val x2: Double = 0.0,
+    val y2: Double = 0.0,
+    val dx: Double = 0.0,
+    val dy: Double = 0.0,
+    val text: String? = null,
+    val key: String? = null
+)
+
 val WireJson: Json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
@@ -154,6 +173,7 @@ sealed interface ControlMessage {
     data class RtcAnswer(val payload: RtcAnswerPayload) : ControlMessage
     data class RtcIce(val payload: RtcIcePayload) : ControlMessage
     data class ScreenShareStop(val payload: ScreenShareStopPayload) : ControlMessage
+    data class ScreenShareRequest(val payload: ScreenShareRequestPayload) : ControlMessage
 
     fun encodeToString(): String = when (this) {
         is Hello -> WireJson.encodeToString(HelloPayload.serializer(), payload)
@@ -168,6 +188,7 @@ sealed interface ControlMessage {
         is RtcAnswer -> WireJson.encodeToString(RtcAnswerPayload.serializer(), payload)
         is RtcIce -> WireJson.encodeToString(RtcIcePayload.serializer(), payload)
         is ScreenShareStop -> WireJson.encodeToString(ScreenShareStopPayload.serializer(), payload)
+        is ScreenShareRequest -> WireJson.encodeToString(ScreenShareRequestPayload.serializer(), payload)
     }
 
     companion object {
@@ -187,6 +208,7 @@ sealed interface ControlMessage {
                 "rtc_answer" -> RtcAnswer(WireJson.decodeFromString(RtcAnswerPayload.serializer(), json))
                 "rtc_ice" -> RtcIce(WireJson.decodeFromString(RtcIcePayload.serializer(), json))
                 "screen_share_stop" -> ScreenShareStop(WireJson.decodeFromString(ScreenShareStopPayload.serializer(), json))
+                "screen_share_request" -> ScreenShareRequest(WireJson.decodeFromString(ScreenShareRequestPayload.serializer(), json))
                 else -> error("Unknown control message type: $type")
             }
         }
