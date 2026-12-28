@@ -25,14 +25,14 @@ class NetworkObserver(
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         runCatching {
-            manager.registerNetworkCallback(request, callback)
+            manager?.registerNetworkCallback(request, callback)
             registered = true
         }
     }
 
     fun stop() {
         if (!registered || manager == null) return
-        runCatching { manager.unregisterNetworkCallback(callback) }
+        runCatching { manager?.unregisterNetworkCallback(callback) }
         registered = false
     }
 }
