@@ -32,6 +32,7 @@ class SyncForegroundService : Service() {
     private val graph: AppGraph by lazy { (application as BeamLinkApplication).appGraph }
     private var collectJobs = mutableListOf<Job>()
     private var watcher: BackgroundClipboardWatcher? = null
+    private val progressThrottle = HashMap<String, Pair<Long, Int>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -120,6 +121,21 @@ class SyncForegroundService : Service() {
                     graph.setStatusMessage(if (ok) "Ping sent!" else "Not connected.")
                 }
             }
+            ACTION_CANCEL_TRANSFER -> {
+                val id = intent.getStringExtra(EXTRA_TRANSFER_ID)
+                val dirName = intent.getStringExtra(EXTRA_DIRECTION)
+                val direction = runCatching { TransferDirection.valueOf(dirName ?: "") }
+                    .getOrDefault(TransferDirection.INCOMING)
+                if (!id.isNullOrBlank()) {
+                    graph.scope.launch {
+                        graph.engine.cancelTransfer(id, direction)
+                        graph.removeActiveTransfer(id)
+                        cancelNotification(progressNotificationId(id))
+                        progressThrottle.remove(id)
+                        graph.setStatusMessage("Transfer cancelled.")
+                    }
+                }
+            }
             ACTION_RECONNECT -> graph.startEngineIfReady()
         }
         return START_STICKY
@@ -172,11 +188,30 @@ class SyncForegroundService : Service() {
                     }
                 }
             }
-            is SyncEvent.TransferStarted -> graph.upsertActiveTransfer(event.record)
-            is SyncEvent.TransferProgress -> graph.updateTransferProgress(event.id, event.bytes)
+            is SyncEvent.TransferStarted -> {
+                graph.upsertActiveTransfer(event.record)
+                showProgressNotification(event.record, 0L)
+                progressThrottle[event.record.id] = System.currentTimeMillis() to 0
+            }
+            is SyncEvent.TransferProgress -> {
+                graph.updateTransferProgress(event.id, event.bytes)
+                val record = graph.activeTransfers.value.firstOrNull { it.id == event.id }
+                if (record != null) {
+                    val denom = if (event.total > 0L) event.total else record.totalBytes
+                    val pct = if (denom > 0L) ((event.bytes * 100L) / denom).toInt().coerceIn(0, 100) else 0
+                    val now = System.currentTimeMillis()
+                    val prev = progressThrottle[event.id]
+                    if (prev == null || now - prev.first >= 250L || kotlin.math.abs(pct - prev.second) >= 2 || event.bytes >= denom) {
+                        showProgressNotification(record, event.bytes)
+                        progressThrottle[event.id] = now to pct
+                    }
+                }
+            }
             is SyncEvent.TransferCompleted -> {
                 val completed = event.completed
                 graph.removeActiveTransfer(completed.transferId)
+                progressThrottle.remove(completed.transferId)
+                cancelNotification(progressNotificationId(completed.transferId))
                 val prefs = graph.preferences.value
                 var preview: String? = null
                 var localUri: String? = null
@@ -216,13 +251,15 @@ class SyncForegroundService : Service() {
                 )
                 graph.setStatusMessage("Received ${completed.fileName} from ${event.from}.")
                 showAlertNotification(
-                    id = NOTIFICATION_ID_TRANSFER,
+                    id = progressNotificationId(completed.transferId),
                     title = "Received from ${event.from}",
-                    body = completed.fileName,
+                    body = "${completed.fileName} (${formatBytes(completed.totalBytes)})",
                     highPriority = false
                 )
             }
             is SyncEvent.OutgoingCompleted -> {
+                progressThrottle.remove(event.id)
+                cancelNotification(progressNotificationId(event.id))
                 val finished = graph.removeActiveTransfer(event.id) ?: return
                 graph.appendRecent(
                     finished.copy(
@@ -231,10 +268,25 @@ class SyncForegroundService : Service() {
                     )
                 )
                 graph.setStatusMessage("Sent ${finished.fileName} to Mac.")
+                showAlertNotification(
+                    id = progressNotificationId(event.id),
+                    title = "Sent to Mac",
+                    body = "${finished.fileName} (${formatBytes(finished.totalBytes)})",
+                    highPriority = false
+                )
             }
             is SyncEvent.TransferFailed -> {
-                graph.removeActiveTransfer(event.id)
+                progressThrottle.remove(event.id)
+                cancelNotification(progressNotificationId(event.id))
+                val failed = graph.removeActiveTransfer(event.id)
+                val name = failed?.fileName ?: "Transfer"
                 graph.setStatusMessage("Transfer failed: ${event.reason}")
+                showAlertNotification(
+                    id = progressNotificationId(event.id),
+                    title = "Transfer failed: $name",
+                    body = event.reason,
+                    highPriority = false
+                )
             }
             is SyncEvent.StatusError -> graph.setStatusMessage(event.message)
         }
@@ -278,6 +330,50 @@ class SyncForegroundService : Service() {
             .build()
     }
 
+    private fun showProgressNotification(record: TransferRecord, bytes: Long) {
+        val total = record.totalBytes
+        val pct = if (total > 0L) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
+        val verb = if (record.direction == TransferDirection.OUTGOING) "Sending" else "Receiving"
+        val cancelIntent = PendingIntent.getService(
+            this,
+            record.id.hashCode(),
+            Intent(this, SyncForegroundService::class.java).apply {
+                action = ACTION_CANCEL_TRANSFER
+                putExtra(EXTRA_TRANSFER_ID, record.id)
+                putExtra(EXTRA_DIRECTION, record.direction.name)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setContentTitle("$verb ${record.fileName}")
+            .setContentText("${formatBytes(bytes)} / ${formatBytes(total)} ($pct%)")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, pct, total <= 0L)
+            .addAction(0, "Cancel", cancelIntent)
+            .build()
+        updateNotification(progressNotificationId(record.id), notification)
+    }
+
+    private fun cancelNotification(id: Int) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        manager.cancel(id)
+    }
+
+    private fun progressNotificationId(transferId: String): Int {
+        return NOTIFICATION_ID_PROGRESS_BASE + (transferId.hashCode() and 0x7FFF)
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val b = bytes.coerceAtLeast(0L)
+        return when {
+            b >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", b / 1_048_576.0)
+            b >= 1_024L -> "${b / 1_024L} KB"
+            else -> "$b B"
+        }
+    }
+
     private fun showAlertNotification(id: Int, title: String, body: String, highPriority: Boolean) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
         val notification = NotificationCompat.Builder(this, channel)
@@ -301,6 +397,11 @@ class SyncForegroundService : Service() {
             NotificationChannel(CHANNEL_STATUS, "Sync Status", NotificationManager.IMPORTANCE_LOW)
         )
         manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_PROGRESS, "Transfer Progress", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+            }
+        )
+        manager.createNotificationChannel(
             NotificationChannel(CHANNEL_TRANSFERS, "Clipboard & Files", NotificationManager.IMPORTANCE_DEFAULT)
         )
         manager.createNotificationChannel(
@@ -310,6 +411,7 @@ class SyncForegroundService : Service() {
 
     companion object {
         const val CHANNEL_STATUS = "beamlink_status"
+        const val CHANNEL_PROGRESS = "beamlink_progress"
         const val CHANNEL_TRANSFERS = "beamlink_transfers"
         const val CHANNEL_ALERTS = "beamlink_alerts"
 
@@ -317,12 +419,14 @@ class SyncForegroundService : Service() {
         private const val NOTIFICATION_ID_CLIP = 1002
         private const val NOTIFICATION_ID_TRANSFER = 1003
         private const val NOTIFICATION_ID_PING = 1004
+        private const val NOTIFICATION_ID_PROGRESS_BASE = 2000
 
         const val ACTION_START = "com.beamlink.mobile.START"
         const val ACTION_RECONNECT = "com.beamlink.mobile.RECONNECT"
         const val ACTION_PING = "com.beamlink.mobile.PING"
         const val ACTION_SEND_TEXT = "com.beamlink.mobile.SEND_TEXT"
         const val ACTION_SEND_STAGED_FILE = "com.beamlink.mobile.SEND_STAGED_FILE"
+        const val ACTION_CANCEL_TRANSFER = "com.beamlink.mobile.CANCEL_TRANSFER"
 
         const val EXTRA_TEXT = "extra_text"
         const val EXTRA_FORCE_NOTIFY = "extra_force_notify"
@@ -331,6 +435,8 @@ class SyncForegroundService : Service() {
         const val EXTRA_MIME_TYPE = "extra_mime_type"
         const val EXTRA_KIND = "extra_kind"
         const val EXTRA_PUT_IN_CLIPBOARD = "extra_put_in_clipboard"
+        const val EXTRA_TRANSFER_ID = "extra_transfer_id"
+        const val EXTRA_DIRECTION = "extra_direction"
 
         fun start(context: Context, action: String = ACTION_START) {
             val intent = Intent(context, SyncForegroundService::class.java).apply { this.action = action }
