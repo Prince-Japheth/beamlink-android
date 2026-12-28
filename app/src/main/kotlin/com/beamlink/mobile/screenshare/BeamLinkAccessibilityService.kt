@@ -4,11 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import com.beamlink.protocol.model.RemoteControlEvent
 
 /**
@@ -43,6 +45,92 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
                     "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
                     "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+                    "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                }
+                "text" -> {
+                    val text = event.text ?: return@post
+                    val root = rootInActiveWindow ?: return@post
+                    val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                        ?: findFirstEditable(root)
+                        ?: return@post
+                    val existing = if (focused.text != null && !focused.isShowingHintText) {
+                        focused.text.toString()
+                    } else {
+                        ""
+                    }
+                    val args = Bundle().apply {
+                        putCharSequence(
+                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                            existing + text
+                        )
+                    }
+                    focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                }
+                "key" -> {
+                    val key = event.key?.lowercase() ?: return@post
+                    when (key) {
+                        "backspace", "delete" -> {
+                            val root = rootInActiveWindow ?: return@post
+                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@post
+                            val current = focused.text?.toString().orEmpty()
+                            if (current.isNotEmpty() && !focused.isShowingHintText) {
+                                val args = Bundle().apply {
+                                    putCharSequence(
+                                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                                        current.dropLast(1)
+                                    )
+                                }
+                                focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                            }
+                        }
+                        "return", "enter" -> {
+                            val root = rootInActiveWindow ?: return@post
+                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@post
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                            }
+                        }
+                        "space" -> {
+                            executeControlEvent(RemoteControlEvent(kind = "text", text = " "))
+                        }
+                        "escape", "esc" -> performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
+                }
+                "scroll" -> {
+                    // Translate scroll deltas into smooth vertical swipe gestures on Android
+                    val (w, h) = displaySize()
+                    val cx = w * 0.5f
+                    val cy = h * 0.5f
+                    val dist = (event.dy * 12.0).toFloat().coerceIn(-h * 0.35f, h * 0.35f)
+                    if (kotlin.math.abs(dist) < 4f) return@post
+                    val path = Path().apply {
+                        moveTo(cx, cy)
+                        lineTo(cx, (cy + dist).coerceIn(20f, h - 20f))
+                    }
+                    dispatchGesture(
+                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 120L)).build(),
+                        null,
+                        null
+                    )
+                }
+                "cursor_delta" -> {
+                    // Relative swipe for Mac touchpad -> Android screen
+                    if (isSwipeInFlight) return@post
+                    val (w, h) = displaySize()
+                    val cx = w * 0.5f
+                    val cy = h * 0.5f
+                    val dx = (event.dx * 2.5).toFloat().coerceIn(-w * 0.4f, w * 0.4f)
+                    val dy = (event.dy * 2.5).toFloat().coerceIn(-h * 0.4f, h * 0.4f)
+                    if (kotlin.math.hypot(dx, dy) < 6f) return@post
+                    val path = Path().apply {
+                        moveTo(cx, cy)
+                        lineTo((cx + dx).coerceIn(10f, w - 10f), (cy + dy).coerceIn(10f, h - 10f))
+                    }
+                    dispatchGesture(
+                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 90L)).build(),
+                        null,
+                        null
+                    )
                 }
                 "tap" -> {
                     val (w, h) = displaySize()
@@ -100,6 +188,16 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isFocusable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findFirstEditable(child)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun displaySize(): Pair<Float, Float> {
