@@ -39,10 +39,14 @@ class ShareClipboardTileService : TileService() {
         val tile = qsTile ?: return
         val app = application as? BeamLinkApplication
         val state = app?.appGraph?.engine?.connectionState?.value
-        val online = state == ConnectionState.CONNECTED
+        val online = state == ConnectionState.CONNECTED || state == ConnectionState.LOCAL
         tile.state = if (online) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (online) "Online" else "Offline"
+            tile.subtitle = when (state) {
+                ConnectionState.LOCAL -> "Local"
+                ConnectionState.CONNECTED -> "Online"
+                else -> "Offline"
+            }
         }
         tile.updateTile()
     }
