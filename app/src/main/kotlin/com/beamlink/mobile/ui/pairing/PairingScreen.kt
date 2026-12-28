@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.ui.pairing
+package com.beamlink.mobile.ui.pairing
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -53,7 +53,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
-import com.kdeonline.mobile.AppGraph
+import com.beamlink.mobile.AppGraph
 import java.util.concurrent.Executors
 
 @Composable
@@ -78,7 +78,7 @@ fun PairingScreen(graph: AppGraph) {
     ) {
         Text("Pair Devices", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Scan the QR code shown on your Mac's KDE Online window, or paste the KDE1-... pairing code. Both devices encrypt everything end-to-end with AES-256-GCM.",
+            "Scan the QR code shown on your Mac's BeamLink window, or paste the BL1-... pairing code. Both devices encrypt everything end-to-end with AES-256-GCM.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -127,7 +127,7 @@ fun PairingScreen(graph: AppGraph) {
                 OutlinedTextField(
                     value = codeInput,
                     onValueChange = { codeInput = it },
-                    placeholder = { Text("KDE1-...") },
+                    placeholder = { Text("BL1-...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -242,7 +242,7 @@ private fun QrScannerPreview(modifier: Modifier, onDecoded: (String) -> Unit) {
                             val bitmap = BinaryBitmap(HybridBinarizer(source))
                             val text = runCatching { reader.decodeWithState(bitmap).text }.getOrNull()
                             reader.reset()
-                            if (text != null && text.startsWith("KDE1-")) {
+                            if (text != null && text.startsWith("BL1-")) {
                                 delivered = true
                                 ContextCompat.getMainExecutor(context).execute { onDecoded(text) }
                             }
