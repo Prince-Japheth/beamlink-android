@@ -247,7 +247,8 @@ class SyncForegroundService : Service() {
                     localUri = graph.storage.saveToPublicStorage(
                         completed.file,
                         completed.fileName,
-                        completed.mimeType
+                        completed.mimeType,
+                        customTreeUri = prefs.downloadsFolderUri
                     )?.toString()
                 }
                 graph.appendRecent(
