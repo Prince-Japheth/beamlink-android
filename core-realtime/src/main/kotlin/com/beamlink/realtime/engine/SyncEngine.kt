@@ -28,6 +28,7 @@ import com.beamlink.realtime.transfer.ChunkReceiveResult
 import com.beamlink.realtime.transfer.ChunkStreamReceiver
 import com.beamlink.realtime.transfer.ChunkStreamSender
 import com.beamlink.realtime.transfer.CompletedIncomingTransfer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -59,6 +60,7 @@ sealed interface SyncEvent {
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
     data class OutgoingCompleted(val id: String) : SyncEvent
+    data class TransferCancelled(val id: String, val reason: String) : SyncEvent
     data class TransferFailed(val id: String, val reason: String) : SyncEvent
     data class StatusError(val message: String) : SyncEvent
 }
@@ -223,6 +225,8 @@ class SyncEngine(
                 )
             }
             _events.tryEmit(SyncEvent.OutgoingCompleted(spec.transferId))
+        } catch (ce: CancellationException) {
+            _events.tryEmit(SyncEvent.TransferCancelled(spec.transferId, "Cancelled"))
         } catch (t: Throwable) {
             _events.tryEmit(SyncEvent.TransferFailed(spec.transferId, t.message ?: "Send failed"))
             throw t
@@ -366,7 +370,7 @@ class SyncEngine(
             is ControlMessage.TransferCancel -> {
                 sender.handleCancel(message.payload)
                 receiver.cancel(message.payload.transferId)
-                _events.tryEmit(SyncEvent.TransferFailed(message.payload.transferId, message.payload.reason))
+                _events.tryEmit(SyncEvent.TransferCancelled(message.payload.transferId, message.payload.reason))
             }
         }
     }
