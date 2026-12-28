@@ -1,5 +1,6 @@
 package com.beamlink.mobile.ui.dashboard
 
+import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -7,14 +8,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,26 +29,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.R
 import com.beamlink.mobile.screenshare.ScreenShareRole
@@ -51,14 +56,27 @@ import com.beamlink.mobile.screenshare.ScreenShareViewerActivity
 import com.beamlink.mobile.service.SyncForegroundService
 import com.beamlink.mobile.tile.ShareClipboardTileService
 import com.beamlink.mobile.trampoline.ClipboardTrampolineActivity
+import com.beamlink.mobile.ui.components.AppleChevron
+import com.beamlink.mobile.ui.components.AppleGroupedSection
+import com.beamlink.mobile.ui.components.AppleIconBadge
+import com.beamlink.mobile.ui.components.AppleLargeTitleHeader
+import com.beamlink.mobile.ui.components.AppleListDivider
+import com.beamlink.mobile.ui.components.AppleListRow
+import com.beamlink.mobile.ui.components.AppleSectionFooter
+import com.beamlink.mobile.ui.components.AppleSectionHeader
+import com.beamlink.mobile.ui.components.AppleSwitch
+import com.beamlink.mobile.ui.theme.AppleTheme
 import com.beamlink.protocol.model.ConnectionState
+import com.beamlink.protocol.model.TransferDirection
 import com.beamlink.protocol.model.TransferKind
+import com.beamlink.protocol.model.TransferRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
 fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val context = LocalContext.current
+    val c = AppleTheme.colors
     val connectionState by graph.engine.connectionState.collectAsState()
     val peers by graph.engine.peers.collectAsState()
     val prefs by graph.preferences.collectAsState()
@@ -70,7 +88,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val mediaProjectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK && result.data != null) {
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val svcIntent = Intent(context, ScreenShareService::class.java).apply {
                 action = ScreenShareService.ACTION_START
                 putExtra(ScreenShareService.EXTRA_RESULT_CODE, result.resultCode)
@@ -111,259 +129,332 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
     }
 
+    val statusDotColor = when {
+        connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() -> c.green
+        connectionState == ConnectionState.CONNECTED -> c.orange
+        connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING -> c.orange
+        else -> c.red
+    }
+
+    val statusSubtitle = when {
+        connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() ->
+            "Online • Encrypted Relay"
+        connectionState == ConnectionState.CONNECTED ->
+            "Relay Connected • Waiting for Mac"
+        else -> connectionState.label
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(c.background),
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("BeamLink", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = when {
-                            connectionState == ConnectionState.CONNECTED && peers.isNotEmpty() ->
-                                "Connected to ${peers.first().name}"
-                            connectionState == ConnectionState.CONNECTED ->
-                                "Connected to relay • waiting for Mac"
-                            else -> connectionState.label
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (connectionState == ConnectionState.CONNECTED) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                    Text(
-                        text = "Key Fingerprint: ${graph.fingerprint}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (peers.isEmpty() && graph.pairingCode.isEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Button(onClick = onOpenPairing) {
-                            Text("Pair with Mac")
-                        }
-                    }
-                }
-            }
+            AppleLargeTitleHeader(title = "BeamLink")
         }
 
+        // Device Hero Card (Continuity / AirDrop aesthetic)
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        context.startActivity(Intent(context, ClipboardTrampolineActivity::class.java))
-                    }
-                ) {
-                    Icon(painterResource(R.drawable.ic_sax_clipboard_export), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Send Clip")
-                }
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = { filePicker.launch(arrayOf("*/*")) }
-                ) {
-                    Icon(painterResource(R.drawable.ic_sax_document_upload), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Send Media")
-                }
-            }
-        }
-
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = { SyncForegroundService.start(context, SyncForegroundService.ACTION_PING) }
-                ) {
-                    Icon(painterResource(R.drawable.ic_sax_notification), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Ping Mac")
-                }
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = { requestAddQuickSettingsTile(context) }
-                ) {
-                    Icon(painterResource(R.drawable.ic_sax_element_plus), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Pin QS Tile")
-                }
-            }
-        }
-
-        item {
-            when (shareRole) {
-                ScreenShareRole.SHARING -> {
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            context.startService(Intent(context, ScreenShareService::class.java).apply {
-                                action = ScreenShareService.ACTION_STOP
-                            })
-                        }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sax_close_circle), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("Stop Screen Share")
-                    }
-                }
-                ScreenShareRole.VIEWING -> {
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            context.startActivity(Intent(context, ScreenShareViewerActivity::class.java))
-                        }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sax_monitor), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("Open Mac Screen Viewer")
-                    }
-                }
-                ScreenShareRole.IDLE -> {
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            if (peers.isEmpty()) {
-                                Toast.makeText(context, "Connect your Mac first to share screen.", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
-                                    as? android.media.projection.MediaProjectionManager
-                                if (mgr != null) {
-                                    mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sax_monitor), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("Share Screen to Mac")
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            AppleGroupedSection {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .clickable { if (peers.isEmpty()) onOpenPairing() }
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto-sync clipboard", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Mac → Phone is automatic; tap tile/notification for Phone → Mac.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.blue),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sax_monitor),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
-                    Switch(
-                        checked = prefs.autoSyncEnabled,
-                        onCheckedChange = { graph.updatePreferences(prefs.copy(autoSyncEnabled = it)) }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = peers.firstOrNull()?.name ?: "No Mac Connected",
+                            color = c.label,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor)
+                            )
+                            Text(
+                                text = statusSubtitle,
+                                color = c.secondaryLabel,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Key ${graph.fingerprint}",
+                            color = c.tertiaryLabel,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    if (peers.isEmpty()) {
+                        AppleChevron()
+                    }
+                }
+            }
+        }
+
+        // 2x2 Quick Actions Grid (iOS Control Center style — flat, zero shadows)
+        item {
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickActionTile(
+                        title = "Send Clip",
+                        subtitle = "Clipboard",
+                        iconRes = R.drawable.ic_sax_clipboard_export,
+                        badgeColor = c.blue,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            context.startActivity(Intent(context, ClipboardTrampolineActivity::class.java))
+                        }
+                    )
+                    QuickActionTile(
+                        title = "Send Media",
+                        subtitle = "Files & photos",
+                        iconRes = R.drawable.ic_sax_document_upload,
+                        badgeColor = c.green,
+                        modifier = Modifier.weight(1f),
+                        onClick = { filePicker.launch(arrayOf("*/*")) }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickActionTile(
+                        title = "Ping Mac",
+                        subtitle = "Ring device",
+                        iconRes = R.drawable.ic_sax_notification,
+                        badgeColor = c.orange,
+                        modifier = Modifier.weight(1f),
+                        onClick = { SyncForegroundService.start(context, SyncForegroundService.ACTION_PING) }
+                    )
+                    QuickActionTile(
+                        title = "Quick Tile",
+                        subtitle = "Control panel",
+                        iconRes = R.drawable.ic_sax_element_plus,
+                        badgeColor = c.gray,
+                        modifier = Modifier.weight(1f),
+                        onClick = { requestAddQuickSettingsTile(context) }
                     )
                 }
             }
+        }
+
+        // Screen Mirroring section
+        item {
+            AppleSectionHeader("Screen Mirroring")
+            AppleGroupedSection {
+                when (shareRole) {
+                    ScreenShareRole.SHARING -> {
+                        AppleListRow(
+                            title = "Stop Screen Share",
+                            subtitle = "Live WebRTC stream + device audio",
+                            titleColor = c.red,
+                            leading = { AppleIconBadge(R.drawable.ic_sax_close_circle, c.red) },
+                            onClick = {
+                                context.startService(Intent(context, ScreenShareService::class.java).apply {
+                                    action = ScreenShareService.ACTION_STOP
+                                })
+                            }
+                        )
+                    }
+                    ScreenShareRole.VIEWING -> {
+                        AppleListRow(
+                            title = "Open Mac Screen Viewer",
+                            subtitle = "Incoming live stream",
+                            leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
+                            trailing = { AppleChevron() },
+                            onClick = {
+                                context.startActivity(Intent(context, ScreenShareViewerActivity::class.java))
+                            }
+                        )
+                    }
+                    ScreenShareRole.IDLE -> {
+                        AppleListRow(
+                            title = "Share Screen to Mac",
+                            subtitle = "Video & device audio via WebRTC",
+                            leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
+                            trailing = { AppleChevron() },
+                            onClick = {
+                                if (peers.isEmpty()) {
+                                    Toast.makeText(context, "Connect your Mac first to share screen.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                                        as? MediaProjectionManager
+                                    if (mgr != null) {
+                                        mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Clipboard section
+        item {
+            AppleSectionHeader("Clipboard")
+            AppleGroupedSection {
+                AppleListRow(
+                    title = "Auto-Sync Clipboard",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_clipboard_export, c.blue) },
+                    trailing = {
+                        AppleSwitch(
+                            checked = prefs.autoSyncEnabled,
+                            onCheckedChange = { graph.updatePreferences(prefs.copy(autoSyncEnabled = it)) }
+                        )
+                    }
+                )
+            }
+            AppleSectionFooter(
+                "Mac to Android syncs automatically. Use the Quick Settings tile or Share sheet to push from Android."
+            )
         }
 
         if (!lastMessage.isNullOrBlank()) {
             item {
                 Text(
                     text = lastMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = c.secondaryLabel,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp)
                 )
             }
         }
 
+        // Active Transfers
         if (active.isNotEmpty()) {
             item {
-                Text("Active Transfers", style = MaterialTheme.typography.titleSmall)
-            }
-            items(active, key = { it.id }) { record ->
-                val pct = (record.progress * 100f).toInt().coerceIn(0, 100)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                AppleSectionHeader("Active Transfers")
+                AppleGroupedSection {
+                    active.forEachIndexed { index, record ->
+                        val pct = (record.progress * 100f).toInt().coerceIn(0, 100)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(record.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "${if (record.direction == com.beamlink.protocol.model.TransferDirection.OUTGOING) "Sending" else "Receiving"} • $pct%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    context.startService(
-                                        Intent(context, SyncForegroundService::class.java).apply {
-                                            action = SyncForegroundService.ACTION_CANCEL_TRANSFER
-                                            putExtra(SyncForegroundService.EXTRA_TRANSFER_ID, record.id)
-                                            putExtra(SyncForegroundService.EXTRA_DIRECTION, record.direction.name)
-                                        }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = record.fileName,
+                                        color = c.label,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${if (record.direction == TransferDirection.OUTGOING) "Sending" else "Receiving"} • $pct%",
+                                        color = c.secondaryLabel,
+                                        fontSize = 12.sp
                                     )
                                 }
-                            ) {
-                                Icon(painterResource(R.drawable.ic_sax_close_circle), contentDescription = "Cancel transfer")
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            context.startService(
+                                                Intent(context, SyncForegroundService::class.java).apply {
+                                                    action = SyncForegroundService.ACTION_CANCEL_TRANSFER
+                                                    putExtra(SyncForegroundService.EXTRA_TRANSFER_ID, record.id)
+                                                    putExtra(SyncForegroundService.EXTRA_DIRECTION, record.direction.name)
+                                                }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_sax_close_circle),
+                                        contentDescription = "Cancel",
+                                        tint = c.secondaryLabel,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
+                            LinearProgressIndicator(
+                                progress = { record.progress },
+                                color = c.blue,
+                                trackColor = c.secondaryFill,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                            )
                         }
-                        LinearProgressIndicator(progress = { record.progress }, modifier = Modifier.fillMaxWidth())
+                        if (index < active.lastIndex) AppleListDivider()
                     }
                 }
             }
         }
 
+        // Recent Activity
         if (recent.isNotEmpty()) {
             item {
-                Text("Recent Activity", style = MaterialTheme.typography.titleSmall)
-            }
-            items(recent, key = { it.id }) { record ->
-                val hasFile = !record.localUri.isNullOrBlank()
-                val hasText = !record.textPreview.isNullOrBlank()
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = hasFile || hasText) {
-                            openOrCopyRecent(context, record)
-                        }
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(record.fileName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        val meta = buildString {
-                            append(if (record.direction == com.beamlink.protocol.model.TransferDirection.OUTGOING) "Sent" else "Received")
+                AppleSectionHeader("Recent")
+                AppleGroupedSection {
+                    recent.forEachIndexed { index, record ->
+                        val hasFile = !record.localUri.isNullOrBlank()
+                        val hasText = !record.textPreview.isNullOrBlank()
+                        val subtitle = buildString {
+                            append(if (record.direction == TransferDirection.OUTGOING) "Sent" else "Received")
                             if (record.totalBytes > 0L) {
                                 append(" • ")
                                 append(formatSize(record.totalBytes))
                             }
-                            when {
-                                hasFile -> append(" • Tap to open")
-                                hasText -> append(" • Tap to copy")
+                            if (hasText) {
+                                append(" • ")
+                                append(record.textPreview.orEmpty().take(36))
                             }
                         }
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        AppleListRow(
+                            title = record.fileName,
+                            subtitle = subtitle,
+                            leading = {
+                                AppleIconBadge(
+                                    iconRes = if (hasFile) R.drawable.ic_sax_document_upload else R.drawable.ic_sax_clipboard_export,
+                                    backgroundColor = if (record.direction == TransferDirection.OUTGOING) c.blue else c.green
+                                )
+                            },
+                            trailing = if (hasFile || hasText) ({ AppleChevron() }) else null,
+                            onClick = if (hasFile || hasText) ({ openOrCopyRecent(context, record) }) else null
                         )
-                        if (hasText) {
-                            Text(
-                                text = record.textPreview.orEmpty().take(120),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        if (index < recent.lastIndex) AppleListDivider(startIndent = 57.dp)
                     }
                 }
             }
@@ -371,7 +462,46 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     }
 }
 
-private fun openOrCopyRecent(context: Context, record: com.beamlink.protocol.model.TransferRecord) {
+@Composable
+private fun QuickActionTile(
+    title: String,
+    subtitle: String,
+    @DrawableRes iconRes: Int,
+    badgeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = AppleTheme.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AppleIconBadge(iconRes = iconRes, backgroundColor = badgeColor, size = 34.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                color = c.label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                color = c.secondaryLabel,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun openOrCopyRecent(context: Context, record: TransferRecord) {
     val rawUri = record.localUri
     if (!rawUri.isNullOrBlank()) {
         val uri = Uri.parse(rawUri)
@@ -425,4 +555,3 @@ private fun requestAddQuickSettingsTile(context: Context) {
         ).show()
     }
 }
-
