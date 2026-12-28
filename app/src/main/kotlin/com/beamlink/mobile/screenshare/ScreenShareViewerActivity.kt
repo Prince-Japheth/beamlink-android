@@ -4,7 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,19 +27,24 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +58,13 @@ import com.beamlink.protocol.model.RemoteControlEvent
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 4f
+private const val LONG_PRESS_MS = 450L
 
 class ScreenShareViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,10 +88,48 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var showControls by remember { mutableStateOf(true) }
                 var showKeyboard by remember { mutableStateOf(false) }
                 var showGhostTour by remember { mutableStateOf(true) }
+                var panMode by remember { mutableStateOf(false) }
                 var textDraft by remember { mutableStateOf("") }
                 var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
-                var videoSize by remember { mutableStateOf(IntSize(16, 9)) }
+                var videoSize by remember { mutableStateOf(IntSize(16, 10)) }
+                var zoomScale by remember { mutableFloatStateOf(1f) }
+                var panX by remember { mutableFloatStateOf(0f) }
+                var panY by remember { mutableFloatStateOf(0f) }
                 var sawViewing by remember { mutableStateOf(role == ScreenShareRole.VIEWING) }
+
+                val currentViewSize by rememberUpdatedState(viewSize)
+                val currentVideoSize by rememberUpdatedState(videoSize)
+                val currentPanMode by rememberUpdatedState(panMode)
+                val currentScale by rememberUpdatedState(zoomScale)
+                val currentPanX by rememberUpdatedState(panX)
+                val currentPanY by rememberUpdatedState(panY)
+
+                fun applyZoomAndPan(newScale: Float, newPanX: Float, newPanY: Float) {
+                    val clampedScale = newScale.coerceIn(MIN_ZOOM, MAX_ZOOM)
+                    val (maxX, maxY) = computeMaxPan(currentViewSize, currentVideoSize, clampedScale)
+                    zoomScale = clampedScale
+                    panX = newPanX.coerceIn(-maxX, maxX)
+                    panY = newPanY.coerceIn(-maxY, maxY)
+                }
+
+                fun resetFit() {
+                    zoomScale = 1f
+                    panX = 0f
+                    panY = 0f
+                }
+
+                fun applyFillWidth() {
+                    val fill = computeFillWidthScale(currentViewSize, currentVideoSize)
+                    if (fill <= 1.04f) {
+                        resetFit()
+                    } else {
+                        // Anchor near top so the macOS menu bar is immediately visible
+                        val (_, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
+                        zoomScale = fill
+                        panX = 0f
+                        panY = maxY
+                    }
+                }
 
                 LaunchedEffect(role, track) {
                     if (role == ScreenShareRole.VIEWING) {
@@ -85,40 +139,138 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     }
                 }
 
+                // Re-clamp pan whenever view or video resolution changes
+                LaunchedEffect(viewSize, videoSize) {
+                    applyZoomAndPan(zoomScale, panX, panY)
+                }
+
+                val isFillActive = remember(zoomScale, viewSize, videoSize) {
+                    val fill = computeFillWidthScale(viewSize, videoSize)
+                    fill > 1.04f && abs(zoomScale - fill) < 0.08f
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black)
+                        .clipToBounds()
                         .onSizeChanged { viewSize = it }
-                        .pointerInput(viewSize, videoSize) {
-                            detectTapGestures(
-                                onTap = { offset ->
-                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectTapGestures
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "tap", x = nx, y = ny))
-                                },
-                                onLongPress = { offset ->
-                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectTapGestures
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "right_click", x = nx, y = ny))
+                        .pointerInput(Unit) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                val downTime = firstDown.uptimeMillis
+                                val startPos = firstDown.position
+                                var multiTouchActive = false
+                                var isDraggingMouse = false
+                                var isPanningSingle = false
+                                var longPressSent = false
+                                var lastPos = startPos
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
+
+                                    if (pressed.size >= 2) {
+                                        if (isDraggingMouse) {
+                                            graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
+                                            isDraggingMouse = false
+                                        }
+                                        multiTouchActive = true
+                                        val zoomDelta = event.calculateZoom()
+                                        val panDelta = event.calculatePan()
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        val oldScale = currentScale
+                                        val newScale = (oldScale * zoomDelta).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                        val ratio = if (oldScale > 0f) newScale / oldScale else 1f
+                                        val cx = currentViewSize.width * 0.5f
+                                        val cy = currentViewSize.height * 0.5f
+                                        val adjustedPanX =
+                                            (currentPanX - (centroid.x - cx)) * ratio + (centroid.x - cx) + panDelta.x
+                                        val adjustedPanY =
+                                            (currentPanY - (centroid.y - cy)) * ratio + (centroid.y - cy) + panDelta.y
+                                        applyZoomAndPan(newScale, adjustedPanX, adjustedPanY)
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        continue
+                                    }
+
+                                    // Single finger remaining after pinch lifts: ignore until lifted
+                                    if (multiTouchActive) {
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        continue
+                                    }
+
+                                    val change = pressed.first()
+                                    val pos = change.position
+                                    val dist = hypot(pos.x - startPos.x, pos.y - startPos.y)
+                                    val elapsed = change.uptimeMillis - downTime
+
+                                    if (currentPanMode) {
+                                        if (dist > touchSlop || isPanningSingle) {
+                                            isPanningSingle = true
+                                            val dx = pos.x - lastPos.x
+                                            val dy = pos.y - lastPos.y
+                                            applyZoomAndPan(currentScale, currentPanX + dx, currentPanY + dy)
+                                            change.consume()
+                                        }
+                                    } else {
+                                        if (!longPressSent && !isDraggingMouse && dist > touchSlop) {
+                                            val startNorm = mapToVideoNormalized(
+                                                startPos, currentViewSize, currentVideoSize,
+                                                currentScale, currentPanX, currentPanY
+                                            )
+                                            if (startNorm != null) {
+                                                isDraggingMouse = true
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "down", x = startNorm.first, y = startNorm.second)
+                                                )
+                                            }
+                                        }
+                                        if (isDraggingMouse) {
+                                            val norm = mapToVideoNormalized(
+                                                pos, currentViewSize, currentVideoSize,
+                                                currentScale, currentPanX, currentPanY
+                                            )
+                                            if (norm != null) {
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "move", x = norm.first, y = norm.second)
+                                                )
+                                            }
+                                            change.consume()
+                                        } else if (!longPressSent && elapsed >= LONG_PRESS_MS && dist <= touchSlop) {
+                                            val norm = mapToVideoNormalized(
+                                                startPos, currentViewSize, currentVideoSize,
+                                                currentScale, currentPanX, currentPanY
+                                            )
+                                            if (norm != null) {
+                                                longPressSent = true
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "right_click", x = norm.first, y = norm.second)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    lastPos = pos
                                 }
-                            )
-                        }
-                        .pointerInput(viewSize, videoSize) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    val (nx, ny) = mapToVideoNormalized(offset, viewSize, videoSize) ?: return@detectDragGestures
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "down", x = nx, y = ny))
-                                },
-                                onDragEnd = {
+
+                                if (isDraggingMouse) {
                                     graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
-                                },
-                                onDragCancel = {
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
-                                },
-                                onDrag = { change, _ ->
-                                    val (nx, ny) = mapToVideoNormalized(change.position, viewSize, videoSize) ?: return@detectDragGestures
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "move", x = nx, y = ny))
+                                } else if (!multiTouchActive && !isPanningSingle && !longPressSent) {
+                                    val dist = hypot(lastPos.x - startPos.x, lastPos.y - startPos.y)
+                                    if (dist <= touchSlop) {
+                                        val norm = mapToVideoNormalized(
+                                            startPos, currentViewSize, currentVideoSize,
+                                            currentScale, currentPanX, currentPanY
+                                        )
+                                        if (norm != null) {
+                                            graph.screenShare.sendControlEvent(
+                                                RemoteControlEvent(kind = "tap", x = norm.first, y = norm.second)
+                                            )
+                                        }
+                                    }
                                 }
-                            )
+                            }
                         }
                 ) {
                     val activeTrack = track
@@ -126,6 +278,9 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         WebRtcSurfaceView(
                             track = activeTrack,
                             eglBase = graph.screenShare.eglBase,
+                            scale = zoomScale,
+                            translationX = panX,
+                            translationY = panY,
                             onFrameSize = { w, h ->
                                 if (w > 10 && h > 10) {
                                     videoSize = IntSize(w, h)
@@ -149,17 +304,39 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 .fillMaxWidth()
                                 .align(Alignment.TopCenter)
                                 .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "$status • Tap=Click • Hold=Right-Click",
+                                text = if (panMode) "Pan Mode • Drag to move" else status,
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PillAction(
+                                    label = if (panMode) "Pan" else "Mouse",
+                                    bg = if (panMode) Color(0xFF0A84FF) else Color(0xFF2C2C2E)
+                                ) {
+                                    panMode = !panMode
+                                }
+                                PillAction(
+                                    label = if (isFillActive) "Fit" else "Fill",
+                                    bg = Color(0xFF2C2C2E)
+                                ) {
+                                    if (isFillActive) resetFit() else applyFillWidth()
+                                }
+                                if (zoomScale > 1.04f) {
+                                    PillAction(
+                                        label = String.format(java.util.Locale.US, "%.1f×", zoomScale),
+                                        bg = Color(0xFF3A3A3C)
+                                    ) {
+                                        resetFit()
+                                    }
+                                }
                                 PillAction(label = if (showKeyboard) "Hide Keys" else "Keys", bg = Color(0xFF2C2C2E)) {
                                     showKeyboard = !showKeyboard
                                 }
@@ -167,7 +344,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     muted = !muted
                                     graph.screenShare.isRemoteAudioMuted = muted
                                 }
-                                PillAction(label = "Hide HUD", bg = Color(0xFF2C2C2E)) {
+                                PillAction(label = "Hide", bg = Color(0xFF2C2C2E)) {
                                     showControls = false
                                 }
                                 PillAction(label = "Stop", bg = Color(0xFFFF3B30)) {
@@ -261,14 +438,14 @@ private fun PillAction(label: String, bg: Color, onClick: () -> Unit) {
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
             .pointerInput(Unit) { detectTapGestures { onClick() } }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
-        Text(text = label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
-private fun mapToVideoNormalized(offset: Offset, viewSize: IntSize, videoSize: IntSize): Pair<Double, Double>? {
-    if (viewSize.width <= 1 || viewSize.height <= 1) return null
+private fun baseVideoRect(viewSize: IntSize, videoSize: IntSize): Pair<Float, Float> {
+    if (viewSize.width <= 1 || viewSize.height <= 1) return 1f to 1f
     val vw = viewSize.width.toFloat()
     val vh = viewSize.height.toFloat()
     val videoAspect = if (videoSize.width > 10 && videoSize.height > 10) {
@@ -277,28 +454,50 @@ private fun mapToVideoNormalized(offset: Offset, viewSize: IntSize, videoSize: I
         vw / vh
     }
     val viewAspect = vw / vh
-    val rectLeft: Float
-    val rectTop: Float
-    val rectW: Float
-    val rectH: Float
-    if (viewAspect > videoAspect) {
-        rectH = vh
-        rectW = vh * videoAspect
-        rectLeft = (vw - rectW) * 0.5f
-        rectTop = 0f
+    return if (viewAspect > videoAspect) {
+        (vh * videoAspect) to vh
     } else {
-        rectW = vw
-        rectH = vw / videoAspect
-        rectLeft = 0f
-        rectTop = (vh - rectH) * 0.5f
+        vw to (vw / videoAspect)
     }
-    if (offset.x < rectLeft || offset.x > rectLeft + rectW ||
-        offset.y < rectTop || offset.y > rectTop + rectH
-    ) {
+}
+
+private fun computeFillWidthScale(viewSize: IntSize, videoSize: IntSize): Float {
+    val (baseW, _) = baseVideoRect(viewSize, videoSize)
+    if (baseW <= 1f || viewSize.width <= 1) return 1f
+    return max(1f, viewSize.width.toFloat() / baseW).coerceAtMost(MAX_ZOOM)
+}
+
+private fun computeMaxPan(viewSize: IntSize, videoSize: IntSize, scale: Float): Pair<Float, Float> {
+    val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
+    val maxX = max(0f, (baseW * scale - viewSize.width.toFloat()) * 0.5f)
+    val maxY = max(0f, (baseH * scale - viewSize.height.toFloat()) * 0.5f)
+    return maxX to maxY
+}
+
+private fun mapToVideoNormalized(
+    offset: Offset,
+    viewSize: IntSize,
+    videoSize: IntSize,
+    scale: Float,
+    panX: Float,
+    panY: Float
+): Pair<Double, Double>? {
+    if (viewSize.width <= 1 || viewSize.height <= 1 || scale <= 0f) return null
+    val vw = viewSize.width.toFloat()
+    val vh = viewSize.height.toFloat()
+    val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
+
+    // Invert view-centered scale + translation back to unscaled local coordinates
+    val lx = (offset.x - vw * 0.5f - panX) / scale + vw * 0.5f
+    val ly = (offset.y - vh * 0.5f - panY) / scale + vh * 0.5f
+
+    val rectLeft = (vw - baseW) * 0.5f
+    val rectTop = (vh - baseH) * 0.5f
+    if (lx < rectLeft || lx > rectLeft + baseW || ly < rectTop || ly > rectTop + baseH) {
         return null
     }
-    val nx = ((offset.x - rectLeft) / rectW).toDouble().coerceIn(0.0, 1.0)
-    val ny = ((offset.y - rectTop) / rectH).toDouble().coerceIn(0.0, 1.0)
+    val nx = ((lx - rectLeft) / baseW).toDouble().coerceIn(0.0, 1.0)
+    val ny = ((ly - rectTop) / baseH).toDouble().coerceIn(0.0, 1.0)
     return nx to ny
 }
 
@@ -306,6 +505,9 @@ private fun mapToVideoNormalized(offset: Offset, viewSize: IntSize, videoSize: I
 private fun WebRtcSurfaceView(
     track: VideoTrack,
     eglBase: org.webrtc.EglBase,
+    scale: Float,
+    translationX: Float,
+    translationY: Float,
     onFrameSize: (Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -341,6 +543,10 @@ private fun WebRtcSurfaceView(
                 track.addSink(view)
                 attachedTrack = track
             }
+            view.scaleX = scale
+            view.scaleY = scale
+            view.translationX = translationX
+            view.translationY = translationY
         }
     )
 
