@@ -1,4 +1,4 @@
-package com.kdeonline.mobile.share
+package com.beamlink.mobile.share
 
 import android.app.Activity
 import android.content.Intent
@@ -7,9 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
-import com.kdeonline.mobile.KDEOnlineApplication
-import com.kdeonline.mobile.service.SyncForegroundService
-import com.kdeonline.protocol.model.TransferKind
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.service.SyncForegroundService
+import com.beamlink.protocol.model.TransferKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,7 +23,7 @@ class ShareReceiverActivity : Activity() {
         super.onCreate(savedInstanceState)
         SyncForegroundService.start(this)
 
-        val graph = (application as KDEOnlineApplication).appGraph
+        val graph = (application as BeamLinkApplication).appGraph
         val incomingIntent = intent ?: run {
             finish()
             return
@@ -38,7 +38,7 @@ class ShareReceiverActivity : Activity() {
         }
     }
 
-    private suspend fun handleSingleSend(intent: Intent, graph: com.kdeonline.mobile.AppGraph) {
+    private suspend fun handleSingleSend(intent: Intent, graph: com.beamlink.mobile.AppGraph) {
         val streamUri = getParcelableUri(intent, Intent.EXTRA_STREAM)
             ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         val sharedText = if (streamUri == null) {
@@ -48,14 +48,14 @@ class ShareReceiverActivity : Activity() {
         val mime = intent.type ?: "application/octet-stream"
 
         if (streamUri != null) {
-            Log.i("KDEOnlineShare", "Staging shared stream mime=$mime")
+            Log.i("BeamLinkShare", "Staging shared stream mime=$mime")
             val staged = graph.storage.stageUri(streamUri, mimeHint = mime)
             if (staged == null) {
-                Log.w("KDEOnlineShare", "Failed to stage shared stream")
+                Log.w("BeamLinkShare", "Failed to stage shared stream")
                 showToastAndFinish("Could not read shared file")
                 return
             }
-            Log.i("KDEOnlineShare", "Staged ${staged.sizeBytes} bytes (${staged.mimeType})")
+            Log.i("BeamLinkShare", "Staged ${staged.sizeBytes} bytes (${staged.mimeType})")
             val kind = if (staged.mimeType.startsWith("image/")) {
                 TransferKind.CLIPBOARD_IMAGE
             } else {
@@ -86,7 +86,7 @@ class ShareReceiverActivity : Activity() {
         }
     }
 
-    private suspend fun handleMultipleSend(intent: Intent, graph: com.kdeonline.mobile.AppGraph) {
+    private suspend fun handleMultipleSend(intent: Intent, graph: com.beamlink.mobile.AppGraph) {
         val uris = getParcelableUriList(intent, Intent.EXTRA_STREAM)
         if (uris.isEmpty()) {
             showToastAndFinish("No files selected")
