@@ -3,12 +3,14 @@ package com.beamlink.mobile.trampoline
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import com.beamlink.androidcore.clipboard.CapturedClipboard
 import com.beamlink.mobile.BeamLinkApplication
 import com.beamlink.mobile.service.SyncForegroundService
 import com.beamlink.protocol.model.TransferKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,7 +34,13 @@ class ClipboardTrampolineActivity : Activity() {
 
         val graph = (application as BeamLinkApplication).appGraph
         graph.scope.launch(Dispatchers.IO) {
-            val captured = graph.clipboardReader.capturePrimaryClip()
+            var captured = graph.clipboardReader.capturePrimaryClip()
+            if (captured is CapturedClipboard.Empty) {
+                // On Samsung One UI, focus can arrive slightly before the QS shade releases clipboard access.
+                delay(120L)
+                captured = graph.clipboardReader.capturePrimaryClip()
+            }
+            Log.i("BeamLinkClip", "trampoline captured=${captured::class.simpleName}")
             when (captured) {
                 is CapturedClipboard.Text -> {
                     val serviceIntent = Intent(this@ClipboardTrampolineActivity, SyncForegroundService::class.java).apply {
@@ -59,6 +67,7 @@ class ClipboardTrampolineActivity : Activity() {
                     startForegroundCompat(serviceIntent)
                     showToastAndFinish("Sending ${s.fileName} to Mac clipboard...")
                 }
+                is CapturedClipboard.Error -> showToastAndFinish(captured.message)
                 CapturedClipboard.Empty -> showToastAndFinish("Clipboard is empty")
             }
         }
