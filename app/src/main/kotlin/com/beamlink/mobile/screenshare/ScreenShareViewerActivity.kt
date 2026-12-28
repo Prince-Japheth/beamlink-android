@@ -394,33 +394,20 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         )
                     }
 
-                    // Compact flat scrollable top HUD bar (fits cleanly in both portrait & landscape)
+                    // Compact flat top HUD bar — evenly justified across the full width in both orientations
                     if (showControls) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.TopCenter)
                                 .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (!isPortrait) {
-                                Text(
-                                    text = if (panMode) "Drag to pan • Tap=Click" else status,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
                             Row(
-                                modifier = Modifier
-                                    .then(if (isPortrait) Modifier.weight(1f) else Modifier)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 PillAction(
                                     label = if (isFillActive) "Fit" else "Fill",
