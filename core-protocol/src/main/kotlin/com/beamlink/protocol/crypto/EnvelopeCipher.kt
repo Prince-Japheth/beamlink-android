@@ -1,8 +1,8 @@
-package com.kdeonline.protocol.crypto
+package com.beamlink.protocol.crypto
 
-import com.kdeonline.protocol.config.ProtocolConstants
-import com.kdeonline.protocol.model.EncryptedChunkFrame
-import com.kdeonline.protocol.model.EncryptedEnvelope
+import com.beamlink.protocol.config.ProtocolConstants
+import com.beamlink.protocol.model.EncryptedChunkFrame
+import com.beamlink.protocol.model.EncryptedEnvelope
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
@@ -20,7 +20,7 @@ object EnvelopeCipher {
         senderId: String,
         messageId: String,
         timestampMs: Long
-    ): ByteArray = "kdeonline:v1|$channelTopic|$senderId|$messageId|$timestampMs".toByteArray(Charsets.UTF_8)
+    ): ByteArray = "beamlink:v1|$channelTopic|$senderId|$messageId|$timestampMs".toByteArray(Charsets.UTF_8)
 
     fun chunkAAD(
         channelTopic: String,
@@ -28,7 +28,7 @@ object EnvelopeCipher {
         transferId: String,
         index: Int,
         total: Int
-    ): ByteArray = "kdeonline:v1|$channelTopic|$senderId|$transferId|$index|$total".toByteArray(Charsets.UTF_8)
+    ): ByteArray = "beamlink:v1|$channelTopic|$senderId|$transferId|$index|$total".toByteArray(Charsets.UTF_8)
 
     fun sealEnvelope(
         plaintext: ByteArray,
