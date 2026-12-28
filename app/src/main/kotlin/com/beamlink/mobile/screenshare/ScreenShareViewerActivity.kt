@@ -2,7 +2,10 @@ package com.beamlink.mobile.screenshare
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.SurfaceTexture
+import android.os.Build
 import android.os.Bundle
 import android.view.TextureView
 import androidx.activity.ComponentActivity
@@ -323,6 +326,19 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     val activeTrack = track
                     if (activeTrack != null) {
                         val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
+                        val (fillW, fillH) = coverVideoRect(viewSize, videoSize)
+                        WebRtcBlurredBackdrop(
+                            track = activeTrack,
+                            eglBase = graph.screenShare.eglBase,
+                            widthPx = fillW.toInt().coerceAtLeast(1),
+                            heightPx = fillH.toInt().coerceAtLeast(1),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.24f))
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -543,6 +559,23 @@ private fun baseVideoRect(viewSize: IntSize, videoSize: IntSize): Pair<Float, Fl
     }
 }
 
+private fun coverVideoRect(viewSize: IntSize, videoSize: IntSize): Pair<Float, Float> {
+    if (viewSize.width <= 1 || viewSize.height <= 1) return 1f to 1f
+    val vw = viewSize.width.toFloat()
+    val vh = viewSize.height.toFloat()
+    val videoAspect = if (videoSize.width > 10 && videoSize.height > 10) {
+        videoSize.width.toFloat() / videoSize.height.toFloat()
+    } else {
+        vw / vh
+    }
+    val viewAspect = vw / vh
+    return if (viewAspect > videoAspect) {
+        vw to (vw / videoAspect)
+    } else {
+        (vh * videoAspect) to vh
+    }
+}
+
 private fun computeFillScale(viewSize: IntSize, videoSize: IntSize): Float {
     val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
     if (baseW <= 1f || baseH <= 1f || viewSize.width <= 1 || viewSize.height <= 1) return 1f
@@ -583,6 +616,74 @@ private fun mapToVideoNormalized(
     val nx = ((lx - rectLeft) / baseW).toDouble().coerceIn(0.0, 1.0)
     val ny = ((ly - rectTop) / baseH).toDouble().coerceIn(0.0, 1.0)
     return nx to ny
+}
+
+/**
+ * Ambient blurred backdrop rendering the same decoded WebRTC frame across the full viewport
+ * (replacing flat black letterbox bars). Uses hardware RenderEffect blur on Android 12+.
+ */
+@Composable
+private fun WebRtcBlurredBackdrop(
+    track: VideoTrack,
+    eglBase: EglBase,
+    widthPx: Int,
+    heightPx: Int,
+    modifier: Modifier = Modifier
+) {
+    val bgRenderer = remember {
+        EglRenderer("BeamLinkBlurBg").apply {
+            init(eglBase.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+            // Cap backdrop redraw rate so it stays ultra-lightweight while matching live colors
+            setFpsReduction(12f)
+        }
+    }
+    var attachedTrack by remember { mutableStateOf<VideoTrack?>(null) }
+
+    Box(modifier = modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setRenderEffect(
+                            RenderEffect.createBlurEffect(56f, 56f, Shader.TileMode.CLAMP)
+                        )
+                    } else {
+                        alpha = 0.25f
+                    }
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                            bgRenderer.createEglSurface(surface)
+                        }
+                        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                            bgRenderer.releaseEglSurface {}
+                            return true
+                        }
+                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+                    }
+                }
+            },
+            update = { view ->
+                val lp = view.layoutParams
+                if (lp == null || lp.width != widthPx || lp.height != heightPx) {
+                    view.layoutParams = android.view.ViewGroup.LayoutParams(widthPx, heightPx)
+                }
+                if (attachedTrack !== track) {
+                    attachedTrack?.let { old -> runCatching { old.removeSink(bgRenderer) } }
+                    track.addSink(bgRenderer)
+                    attachedTrack = track
+                }
+            }
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            attachedTrack?.let { old -> runCatching { old.removeSink(bgRenderer) } }
+            attachedTrack = null
+            runCatching { bgRenderer.release() }
+        }
+    }
 }
 
 /**
