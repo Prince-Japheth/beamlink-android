@@ -102,6 +102,22 @@ class MainActivity : ComponentActivity() {
         if (!debugCode.isNullOrBlank()) {
             graph.applyPairingCode(debugCode)
         }
+        val debugFilePath = intent.getStringExtra("debug_send_file")
+        if (!debugFilePath.isNullOrBlank()) {
+            val file = java.io.File(debugFilePath)
+            if (file.isFile && file.canonicalPath.startsWith(cacheDir.canonicalPath)) {
+                startForegroundService(
+                    Intent(this, SyncForegroundService::class.java).apply {
+                        action = SyncForegroundService.ACTION_SEND_STAGED_FILE
+                        putExtra(SyncForegroundService.EXTRA_FILE_PATH, file.absolutePath)
+                        putExtra(SyncForegroundService.EXTRA_FILE_NAME, file.name)
+                        putExtra(SyncForegroundService.EXTRA_MIME_TYPE, intent.getStringExtra("debug_mime") ?: "image/png")
+                        putExtra(SyncForegroundService.EXTRA_KIND, com.kdeonline.protocol.model.TransferKind.CLIPBOARD_IMAGE.name)
+                        putExtra(SyncForegroundService.EXTRA_PUT_IN_CLIPBOARD, true)
+                    }
+                )
+            }
+        }
     }
 }
 
