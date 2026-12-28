@@ -1,11 +1,11 @@
-package com.kdeonline.androidcore.clipboard
+package com.beamlink.androidcore.clipboard
 
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import com.kdeonline.androidcore.storage.MediaStorageHelper
-import com.kdeonline.androidcore.storage.StagedFile
-import com.kdeonline.protocol.crypto.sha256Hex
+import com.beamlink.androidcore.storage.MediaStorageHelper
+import com.beamlink.androidcore.storage.StagedFile
+import com.beamlink.protocol.crypto.sha256Hex
 
 sealed interface CapturedClipboard {
     data class Text(val text: String, val hash: String) : CapturedClipboard
