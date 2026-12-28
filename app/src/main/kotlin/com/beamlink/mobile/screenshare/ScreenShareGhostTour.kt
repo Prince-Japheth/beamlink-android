@@ -72,10 +72,10 @@ fun ScreenShareGhostTour(onDismiss: () -> Unit) {
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TourRow(badge = "1", badgeColor = Color(0xFF0A84FF), title = "Tap", detail = "Left-click anywhere on screen")
+                TourRow(badge = "1", badgeColor = Color(0xFF0A84FF), title = "Tap", detail = "Left-click • auto-opens keyboard on text inputs")
                 TourRow(badge = "2", badgeColor = Color(0xFF5E5CE6), title = "Press & Hold", detail = "Right-click to open context menus")
-                TourRow(badge = "3", badgeColor = Color(0xFF30D158), title = "Drag / Pan", detail = "Pinch to zoom & pan, or tap Pan mode")
-                TourRow(badge = "4", badgeColor = Color(0xFF64D2FF), title = "Fit / Fill", detail = "Toggle full Mac height or full phone width")
+                TourRow(badge = "3", badgeColor = Color(0xFF30D158), title = "Zoom & Pan", detail = "Pinch anytime, or tap Fill / Pan mode to drag")
+                TourRow(badge = "4", badgeColor = Color(0xFF64D2FF), title = "Portrait / Landscape", detail = "Tap Portrait/Landscape pill to rotate freely")
                 TourRow(badge = "5", badgeColor = Color(0xFFFF9F0A), title = "Keys Button", detail = "Type text & press Esc, Tab, Space, ⌫, ↵")
             }
 
