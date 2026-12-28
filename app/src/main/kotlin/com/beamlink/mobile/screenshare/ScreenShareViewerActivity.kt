@@ -69,6 +69,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var muted by remember { mutableStateOf(graph.screenShare.isRemoteAudioMuted) }
                 var showControls by remember { mutableStateOf(true) }
                 var showKeyboard by remember { mutableStateOf(false) }
+                var showGhostTour by remember { mutableStateOf(true) }
                 var textDraft by remember { mutableStateOf("") }
                 var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
 
@@ -235,6 +236,11 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 Spacer(Modifier.width(4.dp))
                             }
                         }
+                    }
+
+                    // Gesture ghost tour shown each time the Mac screen viewer opens
+                    if (showGhostTour) {
+                        ScreenShareGhostTour(onDismiss = { showGhostTour = false })
                     }
                 }
             }
