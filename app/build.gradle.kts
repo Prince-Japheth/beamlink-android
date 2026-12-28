@@ -14,15 +14,15 @@ val localProps = Properties().apply {
 fun escapeForBuildConfig(value: String): String =
     value.replace("\\", "\\\\").replace("\"", "\\\"")
 
-val supabaseUrl = escapeForBuildConfig(localProps.getProperty("KDE_SUPABASE_URL", ""))
-val supabaseKey = escapeForBuildConfig(localProps.getProperty("KDE_SUPABASE_KEY", ""))
+val supabaseUrl = escapeForBuildConfig(localProps.getProperty("BEAMLINK_SUPABASE_URL", ""))
+val supabaseKey = escapeForBuildConfig(localProps.getProperty("BEAMLINK_SUPABASE_KEY", ""))
 
 android {
-    namespace = "com.kdeonline.mobile"
+    namespace = "com.beamlink.mobile"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.kdeonline.mobile"
+        applicationId = "com.beamlink.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
