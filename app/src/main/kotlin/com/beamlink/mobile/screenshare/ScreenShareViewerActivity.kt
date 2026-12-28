@@ -289,10 +289,38 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                             change.consume()
                                         }
                                     } else {
-                                        // In Mouse mode, 1-finger drag moves the Mac cursor cleanly WITHOUT
-                                        // holding down the mouse button (never accidentally selects text!).
-                                        if (!longPressSent && dist > touchSlop) {
-                                            isDraggingMouse = true
+                                        // Mouse mode:
+                                        // - 1-finger tap = left click
+                                        // - 1-finger drag = move cursor cleanly (no accidental selection)
+                                        // - long-press + hold & drag = left-button select / drag
+                                        // - long-press + release without dragging = right click
+                                        if (longPressSent) {
+                                            if (dist > touchSlop && !isDraggingMouse) {
+                                                val startNorm = mapToVideoNormalized(
+                                                    startPos, currentViewSize, currentVideoSize,
+                                                    currentScale, currentPanX, currentPanY
+                                                )
+                                                if (startNorm != null) {
+                                                    isDraggingMouse = true
+                                                    graph.screenShare.sendControlEvent(
+                                                        RemoteControlEvent(kind = "down", x = startNorm.first, y = startNorm.second)
+                                                    )
+                                                }
+                                            }
+                                            if (isDraggingMouse) {
+                                                val norm = mapToVideoNormalized(
+                                                    pos, currentViewSize, currentVideoSize,
+                                                    currentScale, currentPanX, currentPanY
+                                                )
+                                                if (norm != null) {
+                                                    graph.screenShare.sendControlEvent(
+                                                        RemoteControlEvent(kind = "move", x = norm.first, y = norm.second)
+                                                    )
+                                                }
+                                                change.consume()
+                                            }
+                                        } else if (dist > touchSlop) {
+                                            isPanningSingle = false
                                             val norm = mapToVideoNormalized(
                                                 pos, currentViewSize, currentVideoSize,
                                                 currentScale, currentPanX, currentPanY
@@ -303,23 +331,28 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                                 )
                                             }
                                             change.consume()
-                                        } else if (!longPressSent && !isDraggingMouse && elapsed >= LONG_PRESS_MS && dist <= touchSlop) {
-                                            val norm = mapToVideoNormalized(
-                                                startPos, currentViewSize, currentVideoSize,
-                                                currentScale, currentPanX, currentPanY
-                                            )
-                                            if (norm != null) {
-                                                longPressSent = true
-                                                graph.screenShare.sendControlEvent(
-                                                    RemoteControlEvent(kind = "right_click", x = norm.first, y = norm.second)
-                                                )
-                                            }
+                                        } else if (elapsed >= LONG_PRESS_MS) {
+                                            longPressSent = true
                                         }
                                     }
                                     lastPos = pos
                                 }
 
-                                if (!multiTouchActive && !isPanningSingle && !longPressSent && !isDraggingMouse) {
+                                if (longPressSent) {
+                                    if (isDraggingMouse) {
+                                        graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
+                                    } else {
+                                        val norm = mapToVideoNormalized(
+                                            startPos, currentViewSize, currentVideoSize,
+                                            currentScale, currentPanX, currentPanY
+                                        )
+                                        if (norm != null) {
+                                            graph.screenShare.sendControlEvent(
+                                                RemoteControlEvent(kind = "right_click", x = norm.first, y = norm.second)
+                                            )
+                                        }
+                                    }
+                                } else if (!multiTouchActive && !isPanningSingle) {
                                     val dist = hypot(lastPos.x - startPos.x, lastPos.y - startPos.y)
                                     if (dist <= touchSlop) {
                                         val norm = mapToVideoNormalized(
