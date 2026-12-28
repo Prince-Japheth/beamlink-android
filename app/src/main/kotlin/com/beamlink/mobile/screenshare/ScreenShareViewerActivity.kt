@@ -1,6 +1,10 @@
 package com.beamlink.mobile.screenshare
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.SurfaceTexture
 import android.os.Bundle
+import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -10,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +22,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -36,12 +43,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,8 +67,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.beamlink.mobile.BeamLinkApplication
 import com.beamlink.mobile.ui.theme.BeamLinkTheme
 import com.beamlink.protocol.model.RemoteControlEvent
-import org.webrtc.RendererCommon
-import org.webrtc.SurfaceViewRenderer
+import kotlinx.coroutines.delay
+import org.webrtc.EglBase
+import org.webrtc.EglRenderer
+import org.webrtc.GlRectDrawer
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -70,7 +86,9 @@ class ScreenShareViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Full-screen immersive landscape view for Mac desktop streaming
+        // Default to landscape when opening; user can rotate freely to portrait or tap the Rotate button.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -84,6 +102,11 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 val track by graph.screenShare.remoteVideoTrack.collectAsState()
                 val status by graph.screenShare.status.collectAsState()
                 val role by graph.screenShare.role.collectAsState()
+                val config = LocalConfiguration.current
+                val isPortrait = config.orientation == Configuration.ORIENTATION_PORTRAIT
+                val keyboardController = LocalSoftwareKeyboardController.current
+                val inputFocusRequester = remember { FocusRequester() }
+
                 var muted by remember { mutableStateOf(graph.screenShare.isRemoteAudioMuted) }
                 var showControls by remember { mutableStateOf(true) }
                 var showKeyboard by remember { mutableStateOf(false) }
@@ -116,18 +139,42 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     zoomScale = 1f
                     panX = 0f
                     panY = 0f
+                    panMode = false
                 }
 
-                fun applyFillWidth() {
-                    val fill = computeFillWidthScale(currentViewSize, currentVideoSize)
+                fun applyFill() {
+                    val fill = computeFillScale(currentViewSize, currentVideoSize)
                     if (fill <= 1.04f) {
                         resetFit()
                     } else {
-                        // Anchor near top so the macOS menu bar is immediately visible
-                        val (_, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
+                        val (maxX, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
                         zoomScale = fill
-                        panX = 0f
+                        // Anchor near top-left so macOS menu bar is immediately visible
+                        panX = maxX
                         panY = maxY
+                        // Switch to Pan mode so the very next 1-finger drag moves around smoothly
+                        panMode = true
+                    }
+                }
+
+                // Auto-open keyboard when Mac reports a focused text field/textarea after a tap
+                LaunchedEffect(Unit) {
+                    graph.screenShare.imeShowRequests.collect {
+                        showControls = true
+                        showKeyboard = true
+                        delay(60)
+                        runCatching { inputFocusRequester.requestFocus() }
+                        keyboardController?.show()
+                    }
+                }
+
+                LaunchedEffect(showKeyboard) {
+                    if (showKeyboard) {
+                        delay(60)
+                        runCatching { inputFocusRequester.requestFocus() }
+                        keyboardController?.show()
+                    } else {
+                        keyboardController?.hide()
                     }
                 }
 
@@ -139,13 +186,13 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     }
                 }
 
-                // Re-clamp pan whenever view or video resolution changes
+                // Re-clamp pan whenever view or video resolution changes (e.g. rotating portrait <-> landscape)
                 LaunchedEffect(viewSize, videoSize) {
                     applyZoomAndPan(zoomScale, panX, panY)
                 }
 
                 val isFillActive = remember(zoomScale, viewSize, videoSize) {
-                    val fill = computeFillWidthScale(viewSize, videoSize)
+                    val fill = computeFillScale(viewSize, videoSize)
                     fill > 1.04f && abs(zoomScale - fill) < 0.08f
                 }
 
@@ -195,7 +242,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                         continue
                                     }
 
-                                    // Single finger remaining after pinch lifts: ignore until lifted
+                                    // Ignore lone finger lifting right after a pinch/2-finger pan
                                     if (multiTouchActive) {
                                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                                         continue
@@ -275,19 +322,30 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 ) {
                     val activeTrack = track
                     if (activeTrack != null) {
-                        WebRtcSurfaceView(
-                            track = activeTrack,
-                            eglBase = graph.screenShare.eglBase,
-                            scale = zoomScale,
-                            translationX = panX,
-                            translationY = panY,
-                            onFrameSize = { w, h ->
-                                if (w > 10 && h > 10) {
-                                    videoSize = IntSize(w, h)
+                        val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoomScale
+                                    scaleY = zoomScale
+                                    translationX = panX
+                                    translationY = panY
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WebRtcTextureView(
+                                track = activeTrack,
+                                eglBase = graph.screenShare.eglBase,
+                                widthPx = baseW.toInt().coerceAtLeast(1),
+                                heightPx = baseH.toInt().coerceAtLeast(1),
+                                onFrameSize = { w, h ->
+                                    if (w > 10 && h > 10 && (w != videoSize.width || h != videoSize.height)) {
+                                        videoSize = IntSize(w, h)
+                                    }
                                 }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                            )
+                        }
                     } else {
                         Text(
                             text = status,
@@ -297,26 +355,34 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         )
                     }
 
-                    // Compact flat top HUD bar
+                    // Compact flat scrollable top HUD bar (fits cleanly in both portrait & landscape)
                     if (showControls) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.TopCenter)
                                 .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = if (panMode) "Pan Mode • Drag to move" else status,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!isPortrait) {
+                                Text(
+                                    text = if (panMode) "Drag to pan • Tap=Click" else status,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .then(if (isPortrait) Modifier.weight(1f) else Modifier)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 PillAction(
                                     label = if (panMode) "Pan" else "Mouse",
                                     bg = if (panMode) Color(0xFF0A84FF) else Color(0xFF2C2C2E)
@@ -327,7 +393,17 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     label = if (isFillActive) "Fit" else "Fill",
                                     bg = Color(0xFF2C2C2E)
                                 ) {
-                                    if (isFillActive) resetFit() else applyFillWidth()
+                                    if (isFillActive) resetFit() else applyFill()
+                                }
+                                PillAction(
+                                    label = if (isPortrait) "Landscape" else "Portrait",
+                                    bg = Color(0xFF2C2C2E)
+                                ) {
+                                    requestedOrientation = if (isPortrait) {
+                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    } else {
+                                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                    }
                                 }
                                 if (zoomScale > 1.04f) {
                                     PillAction(
@@ -369,13 +445,14 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         }
                     }
 
-                    // Compact flat keyboard bar for typing & special keys on Mac
+                    // Compact flat keyboard bar for typing & special keys on Mac (lifts above IME)
                     if (showKeyboard && showControls) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.82f))
+                                .imePadding()
+                                .background(Color.Black.copy(alpha = 0.84f))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -400,7 +477,9 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                         singleLine = true,
                                         cursorBrush = SolidColor(Color(0xFF0A84FF)),
                                         textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(inputFocusRequester)
                                     )
                                 }
                                 PillAction(label = "Send", bg = Color(0xFF0A84FF)) {
@@ -410,7 +489,10 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 listOf("Esc" to "escape", "Tab" to "tab", "Space" to "space", "⌫" to "backspace", "↵" to "return").forEach { (label, key) ->
                                     PillAction(label = label, bg = Color(0xFF2C2C2E)) {
                                         graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "key", key = key))
@@ -461,10 +543,12 @@ private fun baseVideoRect(viewSize: IntSize, videoSize: IntSize): Pair<Float, Fl
     }
 }
 
-private fun computeFillWidthScale(viewSize: IntSize, videoSize: IntSize): Float {
-    val (baseW, _) = baseVideoRect(viewSize, videoSize)
-    if (baseW <= 1f || viewSize.width <= 1) return 1f
-    return max(1f, viewSize.width.toFloat() / baseW).coerceAtMost(MAX_ZOOM)
+private fun computeFillScale(viewSize: IntSize, videoSize: IntSize): Float {
+    val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
+    if (baseW <= 1f || baseH <= 1f || viewSize.width <= 1 || viewSize.height <= 1) return 1f
+    val scaleW = viewSize.width.toFloat() / baseW
+    val scaleH = viewSize.height.toFloat() / baseH
+    return max(scaleW, scaleH).coerceIn(1f, MAX_ZOOM)
 }
 
 private fun computeMaxPan(viewSize: IntSize, videoSize: IntSize, scale: Float): Pair<Float, Float> {
@@ -487,7 +571,7 @@ private fun mapToVideoNormalized(
     val vh = viewSize.height.toFloat()
     val (baseW, baseH) = baseVideoRect(viewSize, videoSize)
 
-    // Invert view-centered scale + translation back to unscaled local coordinates
+    // Invert Compose centered graphicsLayer scale + translation back to unscaled local coordinates
     val lx = (offset.x - vw * 0.5f - panX) / scale + vw * 0.5f
     val ly = (offset.y - vh * 0.5f - panY) / scale + vh * 0.5f
 
@@ -501,65 +585,77 @@ private fun mapToVideoNormalized(
     return nx to ny
 }
 
+/**
+ * TextureView-backed WebRTC renderer so Compose graphicsLayer zoom, pan, and clipToBounds
+ * work seamlessly on every GPU/SoC (including MediaTek/Samsung where SurfaceView clips or lags).
+ */
 @Composable
-private fun WebRtcSurfaceView(
+private fun WebRtcTextureView(
     track: VideoTrack,
-    eglBase: org.webrtc.EglBase,
-    scale: Float,
-    translationX: Float,
-    translationY: Float,
-    onFrameSize: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier
+    eglBase: EglBase,
+    widthPx: Int,
+    heightPx: Int,
+    onFrameSize: (Int, Int) -> Unit
 ) {
-    val rendererRef = remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    val eglRenderer = remember {
+        EglRenderer("BeamLinkMacView").apply {
+            init(eglBase.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        }
+    }
     var attachedTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    val sizeCallback by rememberUpdatedState(onFrameSize)
+
+    val sink = remember(eglRenderer) {
+        object : VideoSink {
+            @Volatile private var lastW = 0
+            @Volatile private var lastH = 0
+            override fun onFrame(frame: VideoFrame) {
+                val w = frame.rotatedWidth
+                val h = frame.rotatedHeight
+                if (w != lastW || h != lastH) {
+                    lastW = w
+                    lastH = h
+                    sizeCallback(w, h)
+                }
+                eglRenderer.onFrame(frame)
+            }
+        }
+    }
 
     AndroidView(
-        modifier = modifier,
         factory = { ctx ->
-            SurfaceViewRenderer(ctx).apply {
-                val events = object : RendererCommon.RendererEvents {
-                    override fun onFirstFrameRendered() {}
-                    override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
-                        val (w, h) = if (rotation == 90 || rotation == 270) {
-                            videoHeight to videoWidth
-                        } else {
-                            videoWidth to videoHeight
-                        }
-                        post { onFrameSize(w, h) }
+            TextureView(ctx).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                        eglRenderer.createEglSurface(surface)
                     }
+                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        eglRenderer.releaseEglSurface {}
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                 }
-                init(eglBase.eglBaseContext, events)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(true)
-                rendererRef.value = this
-                track.addSink(this)
-                attachedTrack = track
             }
         },
         update = { view ->
+            val lp = view.layoutParams
+            if (lp == null || lp.width != widthPx || lp.height != heightPx) {
+                view.layoutParams = android.view.ViewGroup.LayoutParams(widthPx, heightPx)
+            }
             if (attachedTrack !== track) {
-                attachedTrack?.let { old -> runCatching { old.removeSink(view) } }
-                track.addSink(view)
+                attachedTrack?.let { old -> runCatching { old.removeSink(sink) } }
+                track.addSink(sink)
                 attachedTrack = track
             }
-            view.scaleX = scale
-            view.scaleY = scale
-            view.translationX = translationX
-            view.translationY = translationY
         }
     )
 
     DisposableEffect(Unit) {
         onDispose {
-            val view = rendererRef.value
-            val current = attachedTrack
-            if (view != null && current != null) {
-                runCatching { current.removeSink(view) }
-            }
-            view?.let { runCatching { it.release() } }
+            attachedTrack?.let { old -> runCatching { old.removeSink(sink) } }
             attachedTrack = null
-            rendererRef.value = null
+            runCatching { eglRenderer.release() }
         }
     }
 }
