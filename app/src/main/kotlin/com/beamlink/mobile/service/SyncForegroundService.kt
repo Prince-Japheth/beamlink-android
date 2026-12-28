@@ -300,18 +300,26 @@ class SyncForegroundService : Service() {
                     )
                 )
                 graph.setStatusMessage("Received ${completed.fileName} from ${event.from}.")
+                val notifId = progressNotificationId(completed.transferId)
                 val tapIntent = buildOpenFilePendingIntent(
-                    requestCode = progressNotificationId(completed.transferId),
+                    requestCode = notifId,
                     localUri = localUri,
                     mimeType = completed.mimeType
                 )
+                val shareIntent = buildShareFilePendingIntent(
+                    requestCode = notifId + 100_000,
+                    localUri = localUri,
+                    mimeType = completed.mimeType,
+                    fileName = completed.fileName
+                )
                 showAlertNotification(
-                    id = progressNotificationId(completed.transferId),
+                    id = notifId,
                     title = "Received from ${event.from}",
                     body = "${completed.fileName} (${formatBytes(completed.totalBytes)})",
                     highPriority = false,
                     contentIntent = tapIntent,
-                    smallIconRes = android.R.drawable.stat_sys_download_done
+                    smallIconRes = android.R.drawable.stat_sys_download_done,
+                    shareIntent = shareIntent
                 )
             }
             is SyncEvent.OutgoingCompleted -> {
@@ -652,24 +660,51 @@ class SyncForegroundService : Service() {
         return buildOpenAppPendingIntent(requestCode)
     }
 
+    private fun buildShareFilePendingIntent(
+        requestCode: Int,
+        localUri: String?,
+        mimeType: String,
+        fileName: String
+    ): PendingIntent? {
+        if (localUri.isNullOrBlank()) return null
+        val uri = android.net.Uri.parse(localUri)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share $fileName").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            chooser,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun showAlertNotification(
         id: Int,
         title: String,
         body: String,
         highPriority: Boolean,
         contentIntent: PendingIntent? = null,
-        smallIconRes: Int = R.drawable.ic_stat_beamlink
+        smallIconRes: Int = R.drawable.ic_stat_beamlink,
+        shareIntent: PendingIntent? = null
     ) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
-        val notification = NotificationCompat.Builder(this, channel)
+        val builder = NotificationCompat.Builder(this, channel)
             .setSmallIcon(smallIconRes)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(contentIntent ?: buildOpenAppPendingIntent(id))
             .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-        updateNotification(id, notification)
+        if (shareIntent != null) {
+            builder.addAction(android.R.drawable.ic_menu_share, "Share", shareIntent)
+        }
+        updateNotification(id, builder.build())
     }
 
     private fun updateNotification(id: Int, notification: Notification) {
