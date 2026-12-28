@@ -60,12 +60,19 @@ fun SettingsScreen(graph: AppGraph) {
 
     val hasReadLogs = BackgroundClipboardWatcher.hasReadLogs(context)
     val hasOverlay = Settings.canDrawOverlays(context)
+    val powerManager = remember {
+        context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+    }
+    var ignoringBattery by remember {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 touchControlEnabled = BeamLinkAccessibilityService.isEnabled
+                ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -220,6 +227,30 @@ fun SettingsScreen(graph: AppGraph) {
         // Permissions & Control
         AppleSectionHeader("Permissions & Control")
         AppleGroupedSection {
+            AppleListRow(
+                title = "Keep Running in Background",
+                subtitle = if (ignoringBattery) "Unrestricted battery" else "Tap to disable battery optimization",
+                trailing = {
+                    Text(
+                        text = if (ignoringBattery) "On" else "Optimize",
+                        color = if (ignoringBattery) c.green else c.orange,
+                        fontSize = 15.sp
+                    )
+                },
+                onClick = {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                }
+            )
+            AppleListDivider()
             AppleListRow(
                 title = "Remote Touch Control",
                 subtitle = if (touchControlEnabled) "Active" else "Off — Tap to enable in Accessibility",
