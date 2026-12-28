@@ -289,30 +289,21 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                             change.consume()
                                         }
                                     } else {
-                                        if (!longPressSent && !isDraggingMouse && dist > touchSlop) {
-                                            val startNorm = mapToVideoNormalized(
-                                                startPos, currentViewSize, currentVideoSize,
-                                                currentScale, currentPanX, currentPanY
-                                            )
-                                            if (startNorm != null) {
-                                                isDraggingMouse = true
-                                                graph.screenShare.sendControlEvent(
-                                                    RemoteControlEvent(kind = "down", x = startNorm.first, y = startNorm.second)
-                                                )
-                                            }
-                                        }
-                                        if (isDraggingMouse) {
+                                        // In Mouse mode, 1-finger drag moves the Mac cursor cleanly WITHOUT
+                                        // holding down the mouse button (never accidentally selects text!).
+                                        if (!longPressSent && dist > touchSlop) {
+                                            isDraggingMouse = true
                                             val norm = mapToVideoNormalized(
                                                 pos, currentViewSize, currentVideoSize,
                                                 currentScale, currentPanX, currentPanY
                                             )
                                             if (norm != null) {
                                                 graph.screenShare.sendControlEvent(
-                                                    RemoteControlEvent(kind = "move", x = norm.first, y = norm.second)
+                                                    RemoteControlEvent(kind = "cursor", x = norm.first, y = norm.second)
                                                 )
                                             }
                                             change.consume()
-                                        } else if (!longPressSent && elapsed >= LONG_PRESS_MS && dist <= touchSlop) {
+                                        } else if (!longPressSent && !isDraggingMouse && elapsed >= LONG_PRESS_MS && dist <= touchSlop) {
                                             val norm = mapToVideoNormalized(
                                                 startPos, currentViewSize, currentVideoSize,
                                                 currentScale, currentPanX, currentPanY
@@ -328,9 +319,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     lastPos = pos
                                 }
 
-                                if (isDraggingMouse) {
-                                    graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
-                                } else if (!multiTouchActive && !isPanningSingle && !longPressSent) {
+                                if (!multiTouchActive && !isPanningSingle && !longPressSent && !isDraggingMouse) {
                                     val dist = hypot(lastPos.x - startPos.x, lastPos.y - startPos.y)
                                     if (dist <= touchSlop) {
                                         val norm = mapToVideoNormalized(
