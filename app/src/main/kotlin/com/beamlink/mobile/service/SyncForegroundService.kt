@@ -323,11 +323,27 @@ class SyncForegroundService : Service() {
                 val viewerIntent = Intent(this, com.beamlink.mobile.screenshare.ScreenShareViewerActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
+                val viewerPending = PendingIntent.getActivity(
+                    this,
+                    3003,
+                    viewerIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val liveNotification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                    .setSmallIcon(R.drawable.ic_tile_clipboard)
+                    .setContentTitle("Mac Screen Live")
+                    .setContentText("Tap to view your Mac screen")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(viewerPending)
+                    .build()
+                updateNotification(3003, liveNotification)
                 runCatching { startActivity(viewerIntent) }
             }
             is SyncEvent.RtcAnswerReceived -> graph.screenShare.handleRemoteAnswer(event.payload)
             is SyncEvent.RtcIceReceived -> graph.screenShare.handleRemoteIce(event.payload)
             is SyncEvent.ScreenShareStopped -> {
+                cancelNotification(3003)
                 graph.screenShare.handleRemoteStop(event.payload)
                 runCatching {
                     stopService(Intent(this, com.beamlink.mobile.screenshare.ScreenShareService::class.java))
