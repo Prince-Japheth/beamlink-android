@@ -70,6 +70,12 @@ data class ClipTextPayload(
 )
 
 @Serializable
+data class ClipRequestPayload(
+    val type: String = "clip_request",
+    val requestId: String = java.util.UUID.randomUUID().toString().lowercase()
+)
+
+@Serializable
 data class TransferInitPayload(
     val type: String = "transfer_init",
     val transferId: String,
@@ -171,6 +177,7 @@ sealed interface ControlMessage {
     data class Ping(val payload: PingPayload) : ControlMessage
     data class Pong(val payload: PongPayload) : ControlMessage
     data class ClipText(val payload: ClipTextPayload) : ControlMessage
+    data class ClipRequest(val payload: ClipRequestPayload) : ControlMessage
     data class TransferInit(val payload: TransferInitPayload) : ControlMessage
     data class TransferAck(val payload: TransferAckPayload) : ControlMessage
     data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
@@ -187,6 +194,7 @@ sealed interface ControlMessage {
         is Ping -> WireJson.encodeToString(PingPayload.serializer(), payload)
         is Pong -> WireJson.encodeToString(PongPayload.serializer(), payload)
         is ClipText -> WireJson.encodeToString(ClipTextPayload.serializer(), payload)
+        is ClipRequest -> WireJson.encodeToString(ClipRequestPayload.serializer(), payload)
         is TransferInit -> WireJson.encodeToString(TransferInitPayload.serializer(), payload)
         is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
         is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
@@ -208,6 +216,7 @@ sealed interface ControlMessage {
                 "ping" -> Ping(WireJson.decodeFromString(PingPayload.serializer(), json))
                 "pong" -> Pong(WireJson.decodeFromString(PongPayload.serializer(), json))
                 "clip_text" -> ClipText(WireJson.decodeFromString(ClipTextPayload.serializer(), json))
+                "clip_request" -> ClipRequest(WireJson.decodeFromString(ClipRequestPayload.serializer(), json))
                 "transfer_init" -> TransferInit(WireJson.decodeFromString(TransferInitPayload.serializer(), json))
                 "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
                 "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
