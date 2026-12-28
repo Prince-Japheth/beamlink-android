@@ -134,7 +134,6 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     LaunchedEffect(lastMessage) {
         val msg = lastMessage ?: return@LaunchedEffect
         if (msg.contains("Screen Recording", ignoreCase = true) ||
-            msg.contains("Mac Screen", ignoreCase = true) ||
             msg.contains("failed", ignoreCase = true)
         ) {
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
