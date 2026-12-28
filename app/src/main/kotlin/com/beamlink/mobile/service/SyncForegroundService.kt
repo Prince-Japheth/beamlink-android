@@ -374,7 +374,7 @@ class SyncForegroundService : Service() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     val liveNotification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                        .setSmallIcon(R.drawable.ic_stat_beamlink)
+                        .setSmallIcon(R.drawable.ic_stat_screenshare)
                         .setContentTitle("Mac Screen Live")
                         .setContentText("Tap to view your Mac screen")
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -403,7 +403,7 @@ class SyncForegroundService : Service() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                    .setSmallIcon(R.drawable.ic_stat_beamlink)
+                    .setSmallIcon(R.drawable.ic_stat_screenshare)
                     .setContentTitle("${event.from} requested your screen")
                     .setContentText("Tap to approve and start sharing")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
