@@ -209,12 +209,12 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             .background(c.background),
         contentPadding = PaddingValues(bottom = 104.dp)
     ) {
-        item {
+        item(key = "header", contentType = "header") {
             AppleLargeTitleHeader(title = "BeamLink")
         }
 
         // Device Hero Card (Continuity / AirDrop aesthetic)
-        item {
+        item(key = "hero", contentType = "hero") {
             AppleGroupedSection {
                 Row(
                     modifier = Modifier
@@ -282,7 +282,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         // Unified first-time setup checklist (Notifications, Remote Touch Control, Always Running, Quick Panel tile)
         val needsSetup = !notificationsGranted || !touchControlEnabled || !batteryUnrestricted || !quickTileHintSeen
         if (!setupChecklistDismissed && needsSetup) {
-            item {
+            item(key = "setup", contentType = "setup") {
                 AppleSectionHeader("Finish Setup")
                 AppleGroupedSection {
                     if (!notificationsGranted) {
@@ -375,7 +375,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         // 2x2 Quick Actions Grid (iOS Control Center style — flat, zero shadows)
-        item {
+        item(key = "quick_actions", contentType = "quick_actions") {
             Spacer(Modifier.height(14.dp))
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -423,7 +423,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         // Screen Mirroring section
-        item {
+        item(key = "screen_mirroring", contentType = "section") {
             AppleSectionHeader("Screen Mirroring")
             AppleGroupedSection {
                 when (shareRole) {
@@ -514,7 +514,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         // Clipboard section
-        item {
+        item(key = "clipboard", contentType = "section") {
             AppleSectionHeader("Clipboard")
             AppleGroupedSection {
                 AppleListRow(
@@ -551,7 +551,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         if (!lastMessage.isNullOrBlank()) {
-            item {
+            item(key = "status_msg", contentType = "status") {
                 Text(
                     text = lastMessage.orEmpty(),
                     color = c.secondaryLabel,
@@ -563,7 +563,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
 
         // Active Transfers
         if (active.isNotEmpty()) {
-            item {
+            item(key = "active_transfers", contentType = "transfers") {
                 AppleSectionHeader("Active Transfers")
                 AppleGroupedSection {
                     active.forEachIndexed { index, record ->
@@ -635,37 +635,59 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
 
         // Recent Activity
         if (recent.isNotEmpty()) {
-            item {
+            item(key = "recent_header", contentType = "section_header") {
                 AppleSectionHeader("Recent")
-                AppleGroupedSection {
-                    recent.forEachIndexed { index, record ->
-                        val hasFile = !record.localUri.isNullOrBlank()
-                        val hasText = !record.textPreview.isNullOrBlank()
-                        val subtitle = buildString {
-                            append(if (record.direction == TransferDirection.OUTGOING) "Sent" else "Received")
-                            if (record.totalBytes > 0L) {
-                                append(" • ")
-                                append(formatSize(record.totalBytes))
-                            }
-                            if (hasText) {
-                                append(" • ")
-                                append(record.textPreview.orEmpty().take(36))
-                            }
+            }
+            items(
+                count = recent.size,
+                key = { idx -> "recent_${recent[idx].id}" },
+                contentType = { "recent_row" }
+            ) { index ->
+                val record = recent[index]
+                val hasFile = !record.localUri.isNullOrBlank()
+                val hasText = !record.textPreview.isNullOrBlank()
+                val subtitle = remember(record.direction, record.totalBytes, record.textPreview) {
+                    buildString {
+                        append(if (record.direction == TransferDirection.OUTGOING) "Sent" else "Received")
+                        if (record.totalBytes > 0L) {
+                            append(" • ")
+                            append(formatSize(record.totalBytes))
                         }
-                        AppleListRow(
-                            title = record.fileName,
-                            subtitle = subtitle,
-                            leading = {
-                                AppleIconBadge(
-                                    iconRes = if (hasFile) R.drawable.ic_sax_document_upload else R.drawable.ic_sax_clipboard_export,
-                                    backgroundColor = if (record.direction == TransferDirection.OUTGOING) c.blue else c.green
-                                )
-                            },
-                            trailing = if (hasFile || hasText) ({ AppleChevron() }) else null,
-                            onClick = if (hasFile || hasText) ({ openOrCopyRecent(context, record) }) else null
-                        )
-                        if (index < recent.lastIndex) AppleListDivider(startIndent = 57.dp)
+                        if (hasText) {
+                            append(" • ")
+                            append(record.textPreview.orEmpty().take(36))
+                        }
                     }
+                }
+                val isFirst = index == 0
+                val isLast = index == recent.lastIndex
+                val shape = remember(isFirst, isLast) {
+                    when {
+                        isFirst && isLast -> RoundedCornerShape(12.dp)
+                        isFirst -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+                        isLast -> RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .background(c.card, shape)
+                ) {
+                    AppleListRow(
+                        title = record.fileName,
+                        subtitle = subtitle,
+                        leading = {
+                            AppleIconBadge(
+                                iconRes = if (hasFile) R.drawable.ic_sax_document_upload else R.drawable.ic_sax_clipboard_export,
+                                backgroundColor = if (record.direction == TransferDirection.OUTGOING) c.blue else c.green
+                            )
+                        },
+                        trailing = if (hasFile || hasText) ({ AppleChevron() }) else null,
+                        onClick = if (hasFile || hasText) ({ openOrCopyRecent(context, record) }) else null
+                    )
+                    if (!isLast) AppleListDivider(startIndent = 57.dp)
                 }
             }
         }
