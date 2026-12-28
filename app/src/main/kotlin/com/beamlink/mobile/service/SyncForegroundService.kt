@@ -54,6 +54,7 @@ class SyncForegroundService : Service() {
         collectJobs += graph.scope.launch {
             graph.engine.connectionState.collect { state ->
                 val text = when (state) {
+                    ConnectionState.LOCAL -> "Connected locally • Encrypted LAN"
                     ConnectionState.CONNECTED -> {
                         val count = graph.engine.peers.value.size
                         if (count > 0) "Connected • $count device online" else "Connected • Waiting for Mac"
@@ -66,8 +67,9 @@ class SyncForegroundService : Service() {
         collectJobs += graph.scope.launch {
             graph.engine.peers.collect { peers ->
                 val state = graph.engine.connectionState.value
-                val text = if (state == ConnectionState.CONNECTED && peers.isNotEmpty()) {
-                    "Connected to ${peers.first().name}"
+                val text = if ((state == ConnectionState.CONNECTED || state == ConnectionState.LOCAL) && peers.isNotEmpty()) {
+                    val mode = if (state == ConnectionState.LOCAL) " (Local)" else ""
+                    "Connected to ${peers.first().name}$mode"
                 } else {
                     state.label
                 }
