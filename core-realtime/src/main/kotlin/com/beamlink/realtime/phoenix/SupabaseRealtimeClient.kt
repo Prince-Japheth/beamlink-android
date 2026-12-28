@@ -1,7 +1,7 @@
-package com.kdeonline.realtime.phoenix
+package com.beamlink.realtime.phoenix
 
-import com.kdeonline.protocol.config.ProtocolConstants
-import com.kdeonline.protocol.config.SupabaseConfig
+import com.beamlink.protocol.config.ProtocolConstants
+import com.beamlink.protocol.config.SupabaseConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
