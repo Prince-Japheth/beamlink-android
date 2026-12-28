@@ -36,7 +36,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import java.util.UUID
@@ -84,6 +88,8 @@ class SyncEngine(
 
     @Volatile private var derivedKeys: DerivedKeys? = null
     private var collectorJob: Job? = null
+    private var watchdogJob: Job? = null
+    private val sendMutex = Mutex()
 
     fun start(config: SupabaseConfig, masterSecret: ByteArray?) {
         if (!config.isConfigured) {
@@ -106,10 +112,25 @@ class SyncEngine(
                 client.events.collect { handleRealtimeEvent(it) }
             }
         }
+        if (watchdogJob == null) {
+            watchdogJob = scope.launch {
+                while (isActive) {
+                    delay(2_000L)
+                    val (acks, timedOut) = receiver.pollStalledSessions()
+                    acks.forEach { sendControl(ControlMessage.TransferAck(it)) }
+                    timedOut.forEach { id ->
+                        _events.tryEmit(SyncEvent.TransferFailed(id, "Transfer timed out (connection interrupted)."))
+                        sendControl(ControlMessage.TransferCancel(TransferCancelPayload(transferId = id, reason = "Timed out")))
+                    }
+                }
+            }
+        }
         client.start(config, keys.channelTopic, keys.presenceKey(deviceId))
     }
 
     fun stop() {
+        watchdogJob?.cancel()
+        watchdogJob = null
         client.stop()
         derivedKeys = null
         peersMap.clear()
@@ -187,18 +208,20 @@ class SyncEngine(
             )
         )
         try {
-            sender.send(
-                spec = spec,
-                keys = keys,
-                senderId = deviceId,
-                sendMessage = { msg -> sendControl(msg) },
-                sendChunk = { chunk ->
-                    client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, WireJson.encodeToJsonElement(chunk))
-                },
-                onProgress = { id, bytes, total ->
-                    _events.tryEmit(SyncEvent.TransferProgress(id, bytes, total))
-                }
-            )
+            sendMutex.withLock {
+                sender.send(
+                    spec = spec,
+                    keys = keys,
+                    senderId = deviceId,
+                    sendMessage = { msg -> sendControl(msg) },
+                    sendChunk = { chunk ->
+                        client.sendBroadcast(ProtocolConstants.EVENT_CHUNK, WireJson.encodeToJsonElement(chunk))
+                    },
+                    onProgress = { id, bytes, total ->
+                        _events.tryEmit(SyncEvent.TransferProgress(id, bytes, total))
+                    }
+                )
+            }
             _events.tryEmit(SyncEvent.OutgoingCompleted(spec.transferId))
         } catch (t: Throwable) {
             _events.tryEmit(SyncEvent.TransferFailed(spec.transferId, t.message ?: "Send failed"))
