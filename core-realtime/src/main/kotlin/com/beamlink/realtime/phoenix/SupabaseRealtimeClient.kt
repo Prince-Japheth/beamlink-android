@@ -38,7 +38,8 @@ class SupabaseRealtimeClient(
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val onLog: (String) -> Unit = {}
 ) {
     private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 256)
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
@@ -77,7 +78,9 @@ class SupabaseRealtimeClient(
     }
 
     fun forceReconnectNow() {
-        if (!shouldRun.get() || isJoined.get()) return
+        // Never tear down a socket that is already open or actively handshaking
+        if (!shouldRun.get() || isJoined.get() || webSocket != null) return
+        onLog("forceReconnectNow")
         reconnectJob?.cancel()
         reconnectAttempt = 0
         openSocket()
@@ -93,6 +96,7 @@ class SupabaseRealtimeClient(
 
     private fun nextRef(): String = refCounter.incrementAndGet().toString()
 
+    @Synchronized
     private fun openSocket() {
         heartbeatJob?.cancel()
         webSocket?.cancel()
@@ -103,14 +107,17 @@ class SupabaseRealtimeClient(
         val topic = channelTopic
         val pKey = presenceKey
         if (!shouldRun.get() || wsUrl == null || topic == null || pKey == null) {
+            onLog("openSocket aborted: invalid url/topic")
             _events.tryEmit(RealtimeEvent.Error("Invalid Supabase Realtime WSS URL."))
             return
         }
 
+        onLog("openSocket start")
         val request = Request.Builder().url(wsUrl).build()
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (this@SupabaseRealtimeClient.webSocket !== webSocket) return
+                onLog("ws onOpen code=${response.code}")
                 _events.tryEmit(RealtimeEvent.Connected)
                 val joinFrame = PhoenixFrame.join(topic, pKey, nextRef())
                 webSocket.send(joinFrame.encodeToString())
@@ -123,16 +130,19 @@ class SupabaseRealtimeClient(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                onLog("ws onClosing code=$code reason=$reason")
                 webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (this@SupabaseRealtimeClient.webSocket !== webSocket) return
+                onLog("ws onClosed code=$code reason=$reason")
                 handleFailure(reason.ifBlank { "Closed ($code)" })
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (this@SupabaseRealtimeClient.webSocket !== webSocket) return
+                onLog("ws onFailure: ${t::class.java.simpleName}: ${t.message} http=${response?.code}")
                 handleFailure(t.message ?: "WebSocket failure")
             }
         }
@@ -158,9 +168,11 @@ class SupabaseRealtimeClient(
             "phx_reply" -> {
                 val status = frame.payload["status"]?.jsonPrimitive?.content
                 if (frame.topic.startsWith("realtime:") && status == "ok" && !isJoined.getAndSet(true)) {
+                    onLog("phx_join ok")
                     reconnectAttempt = 0
                     _events.tryEmit(RealtimeEvent.Joined)
                 } else if (status == "error" && !frame.topic.startsWith("phoenix")) {
+                    onLog("phx_reply error: ${frame.payload["response"]}")
                     _events.tryEmit(RealtimeEvent.Error("Realtime error: ${frame.payload["response"]}"))
                 }
             }
@@ -185,12 +197,16 @@ class SupabaseRealtimeClient(
                 }
                 _events.tryEmit(RealtimeEvent.PresenceChanged(snapshot))
             }
-            "phx_close", "phx_error" -> handleFailure("Channel ${frame.event}")
+            "phx_close", "phx_error" -> {
+                onLog("channel event=${frame.event} payload=${frame.payload}")
+                handleFailure("Channel ${frame.event}")
+            }
         }
     }
 
     private fun handleFailure(reason: String) {
         if (!shouldRun.get()) return
+        onLog("handleFailure: $reason")
         isJoined.set(false)
         heartbeatJob?.cancel()
         webSocket = null
