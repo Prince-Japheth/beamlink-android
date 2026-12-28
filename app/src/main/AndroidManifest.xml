@@ -206,6 +206,13 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BeamLink" />
 
+        <!-- Remote mouse, keyboard & media controller for Mac (works over LAN/relay) -->
+        <activity
+            android:name=".remote.RemoteControlActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BeamLink" />
+
         <!-- Prompt activity launched when Mac requests Android screen share -->
         <activity
             android:name=".screenshare.ScreenShareRequestActivity"
