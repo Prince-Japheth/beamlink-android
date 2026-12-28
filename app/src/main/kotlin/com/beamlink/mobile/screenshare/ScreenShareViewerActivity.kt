@@ -232,7 +232,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         .pointerInput(Unit) {
                             val touchSlop = viewConfiguration.touchSlop
                             awaitEachGesture {
-                                val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                val firstDown = awaitFirstDown(requireUnconsumed = true)
                                 val downTime = firstDown.uptimeMillis
                                 val startPos = firstDown.position
                                 var multiTouchActive = false
@@ -657,18 +657,28 @@ private fun MacScrollWheelStrip(
 
     Box(
         modifier = modifier
-            .width(30.dp)
-            .height(184.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(Color(0xFF1C1C1E).copy(alpha = 0.68f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(15.dp))
+            .width(34.dp)
+            .height(192.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Color(0xFF1C1C1E).copy(alpha = 0.72f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(17.dp))
             .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    scrollOffsetPx = (scrollOffsetPx + dragAmount.y) % 14f
-                    val dy = (dragAmount.y * 0.22).toDouble().coerceIn(-3.5, 3.5)
-                    if (abs(dy) >= 0.05) {
-                        latestOnScroll(dy)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    var lastY = down.position.y
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val active = event.changes.firstOrNull { it.pressed } ?: break
+                        val deltaY = active.position.y - lastY
+                        lastY = active.position.y
+                        active.consume()
+                        if (abs(deltaY) >= 0.4f) {
+                            scrollOffsetPx = (scrollOffsetPx + deltaY) % 14f
+                            // Natural scroll direction: drag down scrolls up (+), drag up scrolls down (-)
+                            val dy = (deltaY * 1.4).toDouble().coerceIn(-24.0, 24.0)
+                            latestOnScroll(dy)
+                        }
                     }
                 }
             },
