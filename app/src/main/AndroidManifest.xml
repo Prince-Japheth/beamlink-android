@@ -195,13 +195,14 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
-        <!-- Live viewer for incoming Mac screen share (landscape immersive) -->
+        <!-- Live viewer for incoming Mac screen share (supports landscape & portrait rotation) -->
         <activity
             android:name=".screenshare.ScreenShareViewerActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:launchMode="singleTop"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BeamLink" />
 
         <!-- Prompt activity launched when Mac requests Android screen share -->
