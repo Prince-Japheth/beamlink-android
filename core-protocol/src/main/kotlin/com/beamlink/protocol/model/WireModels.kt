@@ -143,6 +143,12 @@ data class ScreenShareRequestPayload(
 )
 
 @Serializable
+data class RemoteControlPayload(
+    val type: String = "remote_control",
+    val event: RemoteControlEvent
+)
+
+@Serializable
 data class RemoteControlEvent(
     val kind: String,
     val x: Double = 0.0,
@@ -174,6 +180,7 @@ sealed interface ControlMessage {
     data class RtcIce(val payload: RtcIcePayload) : ControlMessage
     data class ScreenShareStop(val payload: ScreenShareStopPayload) : ControlMessage
     data class ScreenShareRequest(val payload: ScreenShareRequestPayload) : ControlMessage
+    data class RemoteControl(val payload: RemoteControlPayload) : ControlMessage
 
     fun encodeToString(): String = when (this) {
         is Hello -> WireJson.encodeToString(HelloPayload.serializer(), payload)
@@ -189,6 +196,7 @@ sealed interface ControlMessage {
         is RtcIce -> WireJson.encodeToString(RtcIcePayload.serializer(), payload)
         is ScreenShareStop -> WireJson.encodeToString(ScreenShareStopPayload.serializer(), payload)
         is ScreenShareRequest -> WireJson.encodeToString(ScreenShareRequestPayload.serializer(), payload)
+        is RemoteControl -> WireJson.encodeToString(RemoteControlPayload.serializer(), payload)
     }
 
     companion object {
@@ -209,6 +217,7 @@ sealed interface ControlMessage {
                 "rtc_ice" -> RtcIce(WireJson.decodeFromString(RtcIcePayload.serializer(), json))
                 "screen_share_stop" -> ScreenShareStop(WireJson.decodeFromString(ScreenShareStopPayload.serializer(), json))
                 "screen_share_request" -> ScreenShareRequest(WireJson.decodeFromString(ScreenShareRequestPayload.serializer(), json))
+                "remote_control" -> RemoteControl(WireJson.decodeFromString(RemoteControlPayload.serializer(), json))
                 else -> error("Unknown control message type: $type")
             }
         }
