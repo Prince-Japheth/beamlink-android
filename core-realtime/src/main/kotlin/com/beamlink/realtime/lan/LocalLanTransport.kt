@@ -24,6 +24,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface LocalLanEvent {
@@ -50,6 +51,9 @@ class LocalLanTransport(
     private val running = AtomicBoolean(false)
     private val dialing = AtomicBoolean(false)
     private val lock = Any()
+    private val sendExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "BeamLink-LAN-TX").apply { isDaemon = true }
+    }
 
     @Volatile private var channelTopic: String? = null
     @Volatile private var serverSocket: ServerSocket? = null
@@ -91,19 +95,22 @@ class LocalLanTransport(
         val socket: Socket
         synchronized(lock) {
             socket = activeSocket ?: return false
+            if (socket.isClosed || !socket.isConnected) return false
             writer = activeWriter ?: return false
         }
-        return runCatching {
-            synchronized(writer) {
-                writer.write(wire)
-                writer.newLine()
-                writer.flush()
+        // Always write off the calling thread so UI onClick handlers never hit NetworkOnMainThreadException.
+        sendExecutor.execute {
+            runCatching {
+                synchronized(writer) {
+                    writer.write(wire)
+                    writer.newLine()
+                    writer.flush()
+                }
+            }.onFailure {
+                closeClient(socket)
             }
-            true
-        }.getOrElse {
-            closeClient(socket)
-            false
         }
+        return true
     }
 
     private fun stopLocked() {
