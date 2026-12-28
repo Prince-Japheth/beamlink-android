@@ -635,7 +635,22 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         // Recent Activity
         if (recent.isNotEmpty()) {
             item(key = "recent_header", contentType = "section_header") {
-                AppleSectionHeader("Recent")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AppleSectionHeader("Recent")
+                    Text(
+                        text = "Clear",
+                        color = c.blue,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .padding(end = 24.dp, top = 12.dp)
+                            .clickable { graph.clearRecent() }
+                    )
+                }
             }
             items(
                 count = recent.size,
