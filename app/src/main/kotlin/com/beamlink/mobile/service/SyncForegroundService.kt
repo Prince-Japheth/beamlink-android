@@ -275,6 +275,13 @@ class SyncForegroundService : Service() {
                     highPriority = false
                 )
             }
+            is SyncEvent.TransferCancelled -> {
+                progressThrottle.remove(event.id)
+                cancelNotification(progressNotificationId(event.id))
+                val cancelled = graph.removeActiveTransfer(event.id)
+                val name = cancelled?.fileName
+                graph.setStatusMessage(if (name != null) "Cancelled $name." else "Transfer cancelled.")
+            }
             is SyncEvent.TransferFailed -> {
                 progressThrottle.remove(event.id)
                 cancelNotification(progressNotificationId(event.id))
