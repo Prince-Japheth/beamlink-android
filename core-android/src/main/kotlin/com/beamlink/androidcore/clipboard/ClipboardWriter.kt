@@ -1,11 +1,11 @@
-package com.kdeonline.androidcore.clipboard
+package com.beamlink.androidcore.clipboard
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import com.kdeonline.androidcore.storage.MediaStorageHelper
-import com.kdeonline.protocol.crypto.sha256Hex
+import com.beamlink.androidcore.storage.MediaStorageHelper
+import com.beamlink.protocol.crypto.sha256Hex
 import java.io.File
 
 class ClipboardWriter(
@@ -18,7 +18,7 @@ class ClipboardWriter(
     fun writeText(text: String, hash: String? = null) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         lastWrittenHash = hash ?: sha256Hex(text.toByteArray(Charsets.UTF_8))
-        val clip = ClipData.newPlainText("KDE Online", text)
+        val clip = ClipData.newPlainText("BeamLink", text)
         manager.setPrimaryClip(clip)
     }
 
