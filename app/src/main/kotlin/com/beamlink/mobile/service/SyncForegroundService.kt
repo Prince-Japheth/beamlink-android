@@ -310,7 +310,8 @@ class SyncForegroundService : Service() {
                     title = "Received from ${event.from}",
                     body = "${completed.fileName} (${formatBytes(completed.totalBytes)})",
                     highPriority = false,
-                    contentIntent = tapIntent
+                    contentIntent = tapIntent,
+                    smallIconRes = android.R.drawable.stat_sys_download_done
                 )
             }
             is SyncEvent.OutgoingCompleted -> {
@@ -328,7 +329,8 @@ class SyncForegroundService : Service() {
                     id = progressNotificationId(event.id),
                     title = "Sent to Mac",
                     body = "${finished.fileName} (${formatBytes(finished.totalBytes)})",
-                    highPriority = false
+                    highPriority = false,
+                    smallIconRes = android.R.drawable.stat_sys_upload_done
                 )
             }
             is SyncEvent.TransferCancelled -> {
@@ -363,22 +365,24 @@ class SyncForegroundService : Service() {
                 val viewerIntent = Intent(this, com.beamlink.mobile.screenshare.ScreenShareViewerActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
-                val viewerPending = PendingIntent.getActivity(
-                    this,
-                    3003,
-                    viewerIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val liveNotification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                    .setSmallIcon(R.drawable.ic_tile_clipboard)
-                    .setContentTitle("Mac Screen Live")
-                    .setContentText("Tap to view your Mac screen")
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setAutoCancel(true)
-                    .setContentIntent(viewerPending)
-                    .build()
-                updateNotification(3003, liveNotification)
-                runCatching { startActivity(viewerIntent) }
+                val launched = runCatching { startActivity(viewerIntent); true }.getOrDefault(false)
+                if (!launched) {
+                    val viewerPending = PendingIntent.getActivity(
+                        this,
+                        3003,
+                        viewerIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val liveNotification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                        .setSmallIcon(R.drawable.ic_tile_clipboard)
+                        .setContentTitle("Mac Screen Live")
+                        .setContentText("Tap to view your Mac screen")
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .setContentIntent(viewerPending)
+                        .build()
+                    updateNotification(3003, liveNotification)
+                }
             }
             is SyncEvent.RtcAnswerReceived -> graph.screenShare.handleRemoteAnswer(event.payload)
             is SyncEvent.RtcIceReceived -> graph.screenShare.handleRemoteIce(event.payload)
@@ -491,6 +495,11 @@ class SyncForegroundService : Service() {
         val total = record.totalBytes
         val pct = if (total > 0L) ((bytes * 100L) / total).toInt().coerceIn(0, 100) else 0
         val verb = if (record.direction == TransferDirection.OUTGOING) "Sending" else "Receiving"
+        val statusIcon = if (record.direction == TransferDirection.OUTGOING) {
+            android.R.drawable.stat_sys_upload
+        } else {
+            android.R.drawable.stat_sys_download
+        }
         val cancelIntent = PendingIntent.getService(
             this,
             record.id.hashCode(),
@@ -502,7 +511,7 @@ class SyncForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
-            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setSmallIcon(statusIcon)
             .setContentTitle("$verb ${record.fileName}")
             .setContentText("${formatBytes(bytes)} / ${formatBytes(total)} ($pct%)")
             .setOngoing(true)
@@ -648,11 +657,12 @@ class SyncForegroundService : Service() {
         title: String,
         body: String,
         highPriority: Boolean,
-        contentIntent: PendingIntent? = null
+        contentIntent: PendingIntent? = null,
+        smallIconRes: Int = R.drawable.ic_tile_clipboard
     ) {
         val channel = if (highPriority) CHANNEL_ALERTS else CHANNEL_TRANSFERS
         val notification = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(R.drawable.ic_tile_clipboard)
+            .setSmallIcon(smallIconRes)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
