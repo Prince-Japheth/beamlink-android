@@ -37,6 +37,7 @@ class SyncForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        com.beamlink.mobile.season.SeasonIcon.update(applicationContext)
         startForegroundCompat(buildStatusNotification("Connecting to Supabase Realtime..."))
 
         collectJobs += graph.scope.launch {
