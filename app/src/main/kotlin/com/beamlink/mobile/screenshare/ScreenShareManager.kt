@@ -5,10 +5,12 @@ import android.content.Intent
 import android.media.projection.MediaProjection
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.beamlink.protocol.model.RemoteControlEvent
 import com.beamlink.protocol.model.RtcAnswerPayload
 import com.beamlink.protocol.model.RtcIcePayload
 import com.beamlink.protocol.model.RtcOfferPayload
 import com.beamlink.protocol.model.ScreenShareStopPayload
+import com.beamlink.protocol.model.WireJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +68,7 @@ class ScreenShareManager(
     private var videoSource: VideoSource? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var audioDataChannel: DataChannel? = null
+    private var controlDataChannel: DataChannel? = null
     private val audioCapture = ScreenShareAudioCapture { packet -> sendAudioPacket(packet) }
     private val audioPlayer = PcmAudioPlayer()
     private val pendingRemoteIce = ArrayList<IceCandidate>()
@@ -130,6 +133,11 @@ class ScreenShareManager(
 
         val track = factory.createVideoTrack("screen0", src)
         pc.addTrack(track, listOf("beamlink-screen"))
+
+        val ctrlInit = DataChannel.Init().apply { ordered = true }
+        val ctrlDc = pc.createDataChannel(CONTROL_CHANNEL_LABEL, ctrlInit)
+        ctrlDc?.registerObserver(controlChannelObserver)
+        controlDataChannel = ctrlDc
 
         if (captureAudio) {
             val init = DataChannel.Init().apply {
@@ -257,6 +265,13 @@ class ScreenShareManager(
         onSessionStopped(payload.reason)
     }
 
+    fun sendControlEvent(event: RemoteControlEvent) {
+        val dc = controlDataChannel ?: return
+        if (dc.state() != DataChannel.State.OPEN) return
+        val bytes = WireJson.encodeToString(RemoteControlEvent.serializer(), event).toByteArray(Charsets.UTF_8)
+        dc.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), false))
+    }
+
     fun stop(): ScreenShareStopPayload? {
         val sid = activeSessionId
         stopInternal()
@@ -275,6 +290,8 @@ class ScreenShareManager(
         videoSource = null
         runCatching { audioDataChannel?.close() }
         audioDataChannel = null
+        runCatching { controlDataChannel?.close() }
+        controlDataChannel = null
         runCatching { peerConnection?.close() }
         peerConnection = null
         hasRemoteDescription = false
@@ -368,9 +385,15 @@ class ScreenShareManager(
         }
         override fun onRemoveStream(stream: MediaStream?) {}
         override fun onDataChannel(dataChannel: DataChannel?) {
-            if (dataChannel?.label() == AUDIO_CHANNEL_LABEL) {
-                dataChannel.registerObserver(dataChannelObserver)
-                audioDataChannel = dataChannel
+            when (dataChannel?.label()) {
+                AUDIO_CHANNEL_LABEL -> {
+                    dataChannel.registerObserver(dataChannelObserver)
+                    audioDataChannel = dataChannel
+                }
+                CONTROL_CHANNEL_LABEL -> {
+                    dataChannel.registerObserver(controlChannelObserver)
+                    controlDataChannel = dataChannel
+                }
             }
         }
         override fun onRenegotiationNeeded() {}
@@ -391,6 +414,20 @@ class ScreenShareManager(
         }
     }
 
+    private val controlChannelObserver = object : DataChannel.Observer {
+        override fun onBufferedAmountChange(previousAmount: Long) {}
+        override fun onStateChange() {}
+        override fun onMessage(buffer: DataChannel.Buffer?) {
+            if (buffer == null || buffer.binary) return
+            val bytes = ByteArray(buffer.data.remaining())
+            buffer.data.get(bytes)
+            val event = runCatching {
+                WireJson.decodeFromString(RemoteControlEvent.serializer(), bytes.toString(Charsets.UTF_8))
+            }.getOrNull() ?: return
+            BeamLinkAccessibilityService.instance?.executeControlEvent(event)
+        }
+    }
+
     private open class SimpleSdpObserver : SdpObserver {
         override fun onCreateSuccess(desc: SessionDescription) {}
         override fun onSetSuccess() {}
@@ -400,6 +437,7 @@ class ScreenShareManager(
 
     companion object {
         const val AUDIO_CHANNEL_LABEL = "beamlink-audio"
+        const val CONTROL_CHANNEL_LABEL = "beamlink-control"
     }
 }
 
