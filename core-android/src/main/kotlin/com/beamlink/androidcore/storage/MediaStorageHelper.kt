@@ -59,6 +59,7 @@ class MediaStorageHelper(private val context: Context) {
             }
             StagedFile(dest, safeName, rawMime, dest.length())
         }.onFailure {
+            android.util.Log.w("BeamLinkClip", "stageUri failed for $uri (mime=$rawMime): ${it.message}")
             dest.delete()
         }.getOrNull()
     }
