@@ -14,6 +14,7 @@ import com.beamlink.protocol.model.ControlMessage
 import com.beamlink.protocol.model.EncryptedChunkFrame
 import com.beamlink.protocol.model.EncryptedEnvelope
 import com.beamlink.protocol.model.HelloPayload
+import com.beamlink.protocol.model.NotificationMirrorPayload
 import com.beamlink.protocol.model.PairedDevice
 import com.beamlink.protocol.model.PingPayload
 import com.beamlink.protocol.model.PongPayload
@@ -67,6 +68,7 @@ sealed interface SyncEvent {
         val forceNotify: Boolean
     ) : SyncEvent
     data class ClipboardRequested(val from: String) : SyncEvent
+    data class NotificationMirrorReceived(val from: String, val payload: NotificationMirrorPayload) : SyncEvent
     data class TransferStarted(val record: TransferRecord) : SyncEvent
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
@@ -195,6 +197,9 @@ class SyncEngine(
 
     fun sendClipboardRequest(): Boolean =
         sendControl(ControlMessage.ClipRequest(ClipRequestPayload()))
+
+    fun sendNotificationMirror(payload: NotificationMirrorPayload): Boolean =
+        sendControl(ControlMessage.NotificationMirror(payload))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -461,6 +466,7 @@ class SyncEngine(
                 _events.tryEmit(SyncEvent.ClipboardTextReceived(senderName, c.text, c.hash, c.forceNotify))
             }
             is ControlMessage.ClipRequest -> _events.tryEmit(SyncEvent.ClipboardRequested(senderName))
+            is ControlMessage.NotificationMirror -> _events.tryEmit(SyncEvent.NotificationMirrorReceived(senderName, message.payload))
             is ControlMessage.TransferInit -> {
                 val init = message.payload
                 runCatching {
