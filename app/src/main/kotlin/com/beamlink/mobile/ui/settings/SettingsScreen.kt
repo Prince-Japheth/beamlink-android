@@ -66,6 +66,14 @@ fun SettingsScreen(graph: AppGraph) {
     var ignoringBattery by remember {
         mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
     }
+    var hasCallSmsPerms by remember {
+        mutableStateOf(com.beamlink.mobile.telephony.PhoneAndSmsController.hasAllPermissions(context))
+    }
+    val callSmsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasCallSmsPerms = com.beamlink.mobile.telephony.PhoneAndSmsController.hasAllPermissions(context)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     DisposableEffect(lifecycleOwner) {
@@ -73,6 +81,7 @@ fun SettingsScreen(graph: AppGraph) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 touchControlEnabled = BeamLinkAccessibilityService.isEnabled
                 ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+                hasCallSmsPerms = com.beamlink.mobile.telephony.PhoneAndSmsController.hasAllPermissions(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -288,6 +297,21 @@ fun SettingsScreen(graph: AppGraph) {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
+                }
+            )
+            AppleListDivider()
+            AppleListRow(
+                title = "Calls & SMS Sync",
+                subtitle = if (hasCallSmsPerms) "Active" else "Tap to allow incoming calls & SMS on Mac",
+                trailing = {
+                    Text(
+                        text = if (hasCallSmsPerms) "On" else "Grant",
+                        color = if (hasCallSmsPerms) c.green else c.orange,
+                        fontSize = 15.sp
+                    )
+                },
+                onClick = {
+                    callSmsLauncher.launch(com.beamlink.mobile.telephony.PhoneAndSmsController.requiredPermissions)
                 }
             )
             AppleListDivider()
