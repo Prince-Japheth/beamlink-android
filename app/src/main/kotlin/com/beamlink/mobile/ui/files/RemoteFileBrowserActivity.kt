@@ -126,11 +126,11 @@ private fun RemoteFileBrowserScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "‹",
-                    color = c.label,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Medium
+                Icon(
+                    painter = painterResource(R.drawable.ic_sax_arrow_left_2),
+                    contentDescription = "Back",
+                    tint = c.label,
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
@@ -159,10 +159,10 @@ private fun RemoteFileBrowserScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_sax_settings),
+                    painter = painterResource(R.drawable.ic_sax_refresh),
                     contentDescription = "Refresh",
                     tint = c.label,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }
