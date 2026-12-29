@@ -207,19 +207,39 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     applyZoomAndPan(zoomScale, panX, panY)
                 }
 
-                // In portrait, fill full height and anchor to top-left so macOS menu bar & window show with no black bars
-                LaunchedEffect(isPortrait) {
-                    if (isPortrait) {
-                        delay(80)
-                        val fill = computeFillScale(currentViewSize, currentVideoSize)
-                        val (maxX, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
-                        zoomScale = fill
-                        panX = maxX
-                        panY = maxY
-                        panMode = fill > 1.04f
-                        dragMode = false
-                    } else {
+                // In portrait, request Mac to resize via virtual display matching the phone aspect ratio (zero black bars).
+                LaunchedEffect(isPortrait, viewSize) {
+                    if (isPortrait && viewSize.width > 0 && viewSize.height > 0) {
+                        delay(200)
+                        graph.screenShare.sendControlEvent(
+                            RemoteControlEvent(
+                                kind = "portrait_display",
+                                dx = viewSize.width.toDouble(),
+                                dy = viewSize.height.toDouble()
+                            )
+                        )
+                    } else if (!isPortrait) {
+                        graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "landscape_display"))
                         resetFit()
+                    }
+                }
+
+                LaunchedEffect(isPortrait, videoSize) {
+                    if (isPortrait && videoSize.height > videoSize.width && videoSize.width > 0) {
+                        // Virtual portrait display matches phone screen — 1:1 edge-to-edge with zero black bars!
+                        resetFit()
+                        dragMode = false
+                    } else if (isPortrait && videoSize.width > videoSize.height && videoSize.height > 0) {
+                        // Temporary fill while Mac creates the virtual portrait display
+                        delay(150)
+                        if (currentVideoSize.width > currentVideoSize.height) {
+                            val fill = computeFillScale(currentViewSize, currentVideoSize)
+                            val (maxX, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
+                            zoomScale = fill
+                            panX = maxX
+                            panY = maxY
+                            panMode = fill > 1.04f
+                        }
                     }
                 }
 
