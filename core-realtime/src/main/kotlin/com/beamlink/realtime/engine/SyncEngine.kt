@@ -13,6 +13,9 @@ import com.beamlink.protocol.model.ConnectionState
 import com.beamlink.protocol.model.ControlMessage
 import com.beamlink.protocol.model.EncryptedChunkFrame
 import com.beamlink.protocol.model.EncryptedEnvelope
+import com.beamlink.protocol.model.FileDownloadRequestPayload
+import com.beamlink.protocol.model.FileListRequestPayload
+import com.beamlink.protocol.model.FileListResponsePayload
 import com.beamlink.protocol.model.HelloPayload
 import com.beamlink.protocol.model.NotificationMirrorPayload
 import com.beamlink.protocol.model.PairedDevice
@@ -69,6 +72,9 @@ sealed interface SyncEvent {
     ) : SyncEvent
     data class ClipboardRequested(val from: String) : SyncEvent
     data class NotificationMirrorReceived(val from: String, val payload: NotificationMirrorPayload) : SyncEvent
+    data class FileListRequested(val from: String, val payload: FileListRequestPayload) : SyncEvent
+    data class FileListReceived(val from: String, val payload: FileListResponsePayload) : SyncEvent
+    data class FileDownloadRequested(val from: String, val payload: FileDownloadRequestPayload) : SyncEvent
     data class TransferStarted(val record: TransferRecord) : SyncEvent
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
@@ -200,6 +206,15 @@ class SyncEngine(
 
     fun sendNotificationMirror(payload: NotificationMirrorPayload): Boolean =
         sendControl(ControlMessage.NotificationMirror(payload))
+
+    fun sendFileListRequest(path: String): Boolean =
+        sendControl(ControlMessage.FileListReq(FileListRequestPayload(path = path)))
+
+    fun sendFileListResponse(payload: FileListResponsePayload): Boolean =
+        sendControl(ControlMessage.FileListRes(payload))
+
+    fun sendFileDownloadRequest(path: String): Boolean =
+        sendControl(ControlMessage.FileDownloadReq(FileDownloadRequestPayload(path = path)))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -467,6 +482,9 @@ class SyncEngine(
             }
             is ControlMessage.ClipRequest -> _events.tryEmit(SyncEvent.ClipboardRequested(senderName))
             is ControlMessage.NotificationMirror -> _events.tryEmit(SyncEvent.NotificationMirrorReceived(senderName, message.payload))
+            is ControlMessage.FileListReq -> _events.tryEmit(SyncEvent.FileListRequested(senderName, message.payload))
+            is ControlMessage.FileListRes -> _events.tryEmit(SyncEvent.FileListReceived(senderName, message.payload))
+            is ControlMessage.FileDownloadReq -> _events.tryEmit(SyncEvent.FileDownloadRequested(senderName, message.payload))
             is ControlMessage.TransferInit -> {
                 val init = message.payload
                 runCatching {
