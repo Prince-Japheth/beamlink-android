@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
@@ -107,12 +108,14 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     var notificationsGranted by remember { mutableStateOf(isNotificationsGranted(context)) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
+    var fileAccessGranted by remember { mutableStateOf(isAllFilesAccessGranted(context)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 touchControlEnabled = BeamLinkAccessibilityService.isEnabled
                 notificationsGranted = isNotificationsGranted(context)
                 batteryUnrestricted = isBatteryUnrestricted(context)
+                fileAccessGranted = isAllFilesAccessGranted(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -332,8 +335,8 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
 
-        // Unified first-time setup checklist (Notifications, Remote Touch Control, Always Running, Quick Panel tile)
-        val needsSetup = !notificationsGranted || !touchControlEnabled || !batteryUnrestricted || !quickTileHintSeen
+        // Unified first-time setup checklist (Notifications, File Access, Remote Touch Control, Always Running, Quick Panel tile)
+        val needsSetup = !notificationsGranted || !fileAccessGranted || !touchControlEnabled || !batteryUnrestricted || !quickTileHintSeen
         if (!setupChecklistDismissed && needsSetup) {
             item(key = "setup", contentType = "setup") {
                 AppleSectionHeader("Finish Setup")
@@ -353,6 +356,39 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                                         context.startActivity(
                                             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        AppleListDivider(startIndent = 57.dp)
+                    }
+                    if (!fileAccessGranted) {
+                        SetupChecklistRow(
+                            title = "Allow File Access",
+                            subtitle = "Let your Mac browse Downloads, Photos & Documents anytime",
+                            iconRes = R.drawable.ic_sax_folder_open,
+                            badgeColor = c.blue,
+                            actionLabel = "Allow",
+                            onAction = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        )
+                                    }.onFailure {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                        }
+                                    }
+                                } else {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = Uri.parse("package:${context.packageName}")
                                             }
                                         )
                                     }
@@ -1038,6 +1074,17 @@ private fun formatSize(bytes: Long): String = when {
     bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
     bytes >= 1_024L -> "${bytes / 1_024L} KB"
     else -> "$bytes B"
+}
+
+private fun isAllFilesAccessGranted(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 }
 
 private fun requestAddQuickSettingsTile(context: Context) {
