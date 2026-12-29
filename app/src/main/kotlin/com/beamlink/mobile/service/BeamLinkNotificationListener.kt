@@ -3,11 +3,15 @@ package com.beamlink.mobile.service
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Base64
 import com.beamlink.mobile.BeamLinkApplication
 import com.beamlink.protocol.model.NotificationMirrorPayload
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -16,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class BeamLinkNotificationListener : NotificationListenerService() {
     private val recentSignatures = ConcurrentHashMap<String, Long>()
+    private val appIconCache = ConcurrentHashMap<String, String>()
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val statusBarNotif = sbn ?: return
@@ -54,15 +59,38 @@ class BeamLinkNotificationListener : NotificationListenerService() {
             packageManager.getApplicationLabel(ai).toString()
         }.getOrDefault(pkg.substringAfterLast('.'))
 
+        val iconBase64 = getOrEncodeAppIcon(pkg)
         val payload = NotificationMirrorPayload(
             id = "${statusBarNotif.key.hashCode()}-$now",
             appName = appName.take(40),
             packageName = pkg.take(80),
             title = title.take(120),
             body = body.take(360),
-            postTs = statusBarNotif.postTime
+            postTs = statusBarNotif.postTime,
+            appIconBase64 = iconBase64
         )
         graph.engine.sendNotificationMirror(payload)
+    }
+
+    private fun getOrEncodeAppIcon(pkg: String): String? {
+        appIconCache[pkg]?.let { return it }
+        return runCatching {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            val size = 64
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+            bmp.recycle()
+            val bytes = out.toByteArray()
+            if (bytes.size > 16_384) return null
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            if (appIconCache.size > 40) appIconCache.clear()
+            appIconCache[pkg] = encoded
+            encoded
+        }.getOrNull()
     }
 
     companion object {
