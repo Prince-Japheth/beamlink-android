@@ -39,7 +39,7 @@ class BeamLinkAccessibilityService : AccessibilityService() {
     }
 
     fun executeControlEvent(event: RemoteControlEvent) {
-        mainHandler.post {
+        val runnable = Runnable {
             when (event.kind) {
                 "nav" -> when (event.key?.lowercase()) {
                     "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -48,11 +48,11 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
                 }
                 "text" -> {
-                    val text = event.text ?: return@post
-                    val root = rootInActiveWindow ?: return@post
+                    val text = event.text ?: return@Runnable
+                    val root = rootInActiveWindow ?: return@Runnable
                     val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                         ?: findFirstEditable(root)
-                        ?: return@post
+                        ?: return@Runnable
                     val existing = if (focused.text != null && !focused.isShowingHintText) {
                         focused.text.toString()
                     } else {
@@ -67,11 +67,11 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
                 "key" -> {
-                    val key = event.key?.lowercase() ?: return@post
+                    val key = event.key?.lowercase() ?: return@Runnable
                     when (key) {
                         "backspace", "delete" -> {
-                            val root = rootInActiveWindow ?: return@post
-                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@post
+                            val root = rootInActiveWindow ?: return@Runnable
+                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@Runnable
                             val current = focused.text?.toString().orEmpty()
                             if (current.isNotEmpty() && !focused.isShowingHintText) {
                                 val args = Bundle().apply {
@@ -84,8 +84,8 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                             }
                         }
                         "return", "enter" -> {
-                            val root = rootInActiveWindow ?: return@post
-                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@post
+                            val root = rootInActiveWindow ?: return@Runnable
+                            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@Runnable
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 focused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                             }
@@ -97,37 +97,37 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     }
                 }
                 "scroll" -> {
-                    // Translate scroll deltas into smooth vertical swipe gestures on Android
+                    // Translate scroll deltas into snappy vertical swipe gestures on Android
                     val (w, h) = displaySize()
                     val cx = w * 0.5f
                     val cy = h * 0.5f
                     val dist = (event.dy * 12.0).toFloat().coerceIn(-h * 0.35f, h * 0.35f)
-                    if (kotlin.math.abs(dist) < 4f) return@post
+                    if (kotlin.math.abs(dist) < 4f) return@Runnable
                     val path = Path().apply {
                         moveTo(cx, cy)
                         lineTo(cx, (cy + dist).coerceIn(20f, h - 20f))
                     }
                     dispatchGesture(
-                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 120L)).build(),
+                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 65L)).build(),
                         null,
                         null
                     )
                 }
                 "cursor_delta" -> {
                     // Relative swipe for Mac touchpad -> Android screen
-                    if (isSwipeInFlight) return@post
+                    if (isSwipeInFlight) return@Runnable
                     val (w, h) = displaySize()
                     val cx = w * 0.5f
                     val cy = h * 0.5f
                     val dx = (event.dx * 2.5).toFloat().coerceIn(-w * 0.4f, w * 0.4f)
                     val dy = (event.dy * 2.5).toFloat().coerceIn(-h * 0.4f, h * 0.4f)
-                    if (kotlin.math.hypot(dx, dy) < 6f) return@post
+                    if (kotlin.math.hypot(dx, dy) < 6f) return@Runnable
                     val path = Path().apply {
                         moveTo(cx, cy)
                         lineTo((cx + dx).coerceIn(10f, w - 10f), (cy + dy).coerceIn(10f, h - 10f))
                     }
                     dispatchGesture(
-                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 90L)).build(),
+                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 50L)).build(),
                         null,
                         null
                     )
@@ -137,18 +137,18 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     val x1 = (event.x.coerceIn(0.0, 1.0) * w).toFloat()
                     val y1 = (event.y.coerceIn(0.0, 1.0) * h).toFloat()
                     val path = Path().apply { moveTo(x1, y1) }
-                    val stroke = GestureDescription.StrokeDescription(path, 0L, 12L)
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 5L)
                     dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
                 }
                 "swipe" -> {
                     // Drop overlapping swipes so rapid scroll events never queue a multi-second backlog.
-                    if (isSwipeInFlight) return@post
+                    if (isSwipeInFlight) return@Runnable
                     val (w, h) = displaySize()
                     val x1 = (event.x.coerceIn(0.0, 1.0) * w).toFloat()
                     val y1 = (event.y.coerceIn(0.0, 1.0) * h).toFloat()
                     val x2 = (event.x2.coerceIn(0.0, 1.0) * w).toFloat()
                     val y2 = (event.y2.coerceIn(0.0, 1.0) * h).toFloat()
-                    val durationMs = if (event.dx in 40.0..300.0) event.dx.toLong() else 90L
+                    val durationMs = if (event.dx in 30.0..180.0) event.dx.toLong() else 55L
                     val path = Path().apply {
                         moveTo(x1, y1)
                         lineTo(x2, y2)
@@ -187,6 +187,11 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+        }
+        if (event.kind == "tap" || event.kind == "nav") {
+            mainHandler.postAtFrontOfQueue(runnable)
+        } else {
+            mainHandler.post(runnable)
         }
     }
 
