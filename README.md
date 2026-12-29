@@ -132,3 +132,7 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
 This software is licensed for **noncommercial use only** under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0). See [LICENSE](./LICENSE) for the full terms.
 
 All commercial rights are expressly reserved by the copyright holder. For commercial licensing inquiries, contact [princejaphethjj@gmail.com](mailto:princejaphethjj@gmail.com).
+
+## Companion Apps
+- [**beamlink-macos**](https://github.com/Prince-Japheth/beamlink-macos) — Companion macOS menu bar app for BeamLink.
+- [**BeamClip**](https://github.com/Prince-Japheth/beamclip) — Standalone macOS menu bar clipboard manager (Maccy-inspired) with pinning and on-device Vision OCR search.
