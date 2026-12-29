@@ -199,21 +199,55 @@ private fun RemoteFileBrowserScreen(
 
         when {
             isLoading -> MacFilesLoadingSkeleton()
-            errorMsg?.startsWith("__PERMISSION_PROMPT__:") == true ||
-                errorMsg?.startsWith("__PERMISSION_DENIED__:") == true -> {
-                val isDenied = errorMsg?.startsWith("__PERMISSION_DENIED__:") == true
-                val folderName = errorMsg?.substringAfter(":", "folder").orEmpty().ifBlank { "folder" }
+            isPermissionError(errorMsg) -> {
+                val raw = errorMsg.orEmpty()
+                val isPrompt = raw.startsWith("__PERMISSION_PROMPT__:")
+                val folderName = when {
+                    raw.startsWith("__PERMISSION_PROMPT__:") || raw.startsWith("__PERMISSION_DENIED__:") ->
+                        raw.substringAfter(":", "folder").ifBlank { "folder" }
+                    else -> currentPath.substringAfterLast('/').ifBlank { "folder" }
+                }
                 MacPermissionPromptCard(
                     folderName = folderName,
-                    isDenied = isDenied,
-                    onRetry = { requestFolder(currentPath) }
+                    isDenied = !isPrompt,
+                    onRetry = {
+                        Toast.makeText(
+                            context,
+                            "Permission requested on your Mac",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        requestFolder(currentPath)
+                    }
                 )
             }
             errorMsg != null -> Box(
                 Modifier.fillMaxSize().padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = errorMsg ?: "", color = c.secondaryLabel, fontSize = 14.sp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = errorMsg ?: "",
+                        color = c.secondaryLabel,
+                        fontSize = 14.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.blue)
+                            .clickable { requestFolder(currentPath) }
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Retry",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
             entries.isEmpty() -> Box(
                 Modifier.fillMaxSize().padding(24.dp),
@@ -505,16 +539,16 @@ private fun MacPermissionPromptCard(
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = if (isDenied) {
-                        "Access was denied on your Mac. Open System Settings › Privacy & Security › Files and Folders, turn on $folderName for BeamLink, then tap Try Again."
-                    } else {
-                        "Look at your Mac screen and click Allow in the popup to view this folder."
-                    },
-                    color = Color(0xFFAEAEB2),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
+                    Text(
+                        text = if (isDenied) {
+                            "Access was denied on your Mac. Open System Settings › Privacy & Security › Files and Folders, turn on $folderName for BeamLink, then tap Request Permission."
+                        } else {
+                            "Look at your Mac screen and click Allow in the popup to view this folder."
+                        },
+                        color = Color(0xFFAEAEB2),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
             }
 
             Row(
@@ -546,15 +580,29 @@ private fun MacPermissionPromptCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isDenied) "Try Again" else "Allow on Mac",
+                        text = if (isDenied) "Request Permission" else "Allow on Mac",
                         color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
         }
     }
+}
+
+private fun isPermissionError(errorMsg: String?): Boolean {
+    if (errorMsg.isNullOrBlank()) return false
+    val lower = errorMsg.lowercase()
+    return errorMsg.startsWith("__PERMISSION_PROMPT__:") ||
+        errorMsg.startsWith("__PERMISSION_DENIED__:") ||
+        lower.contains("don't have permission") ||
+        lower.contains("don’t have permission") ||
+        lower.contains("no permission") ||
+        lower.contains("permission denied") ||
+        lower.contains("operation not permitted") ||
+        lower.contains("access denied")
 }
 
 private fun formatFileSize(bytes: Long): String = when {
