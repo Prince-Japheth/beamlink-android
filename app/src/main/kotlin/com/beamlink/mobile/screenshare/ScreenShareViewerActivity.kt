@@ -95,6 +95,16 @@ private const val MAX_ZOOM = 5f
 private const val LONG_PRESS_MS = 450L
 
 class ScreenShareViewerActivity : ComponentActivity() {
+    override fun onDestroy() {
+        if (isFinishing) {
+            val graph = (application as BeamLinkApplication).appGraph
+            if (graph.screenShare.role.value == ScreenShareRole.VIEWING) {
+                graph.stopScreenShare()
+            }
+        }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
