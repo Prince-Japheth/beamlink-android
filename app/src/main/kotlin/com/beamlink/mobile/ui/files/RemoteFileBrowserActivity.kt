@@ -1,0 +1,259 @@
+package com.beamlink.mobile.ui.files
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.R
+import com.beamlink.mobile.ui.components.AppleChevron
+import com.beamlink.mobile.ui.components.AppleListDivider
+import com.beamlink.mobile.ui.theme.AppleTheme
+import com.beamlink.mobile.ui.theme.BeamLinkTheme
+import com.beamlink.protocol.model.RemoteFileEntry
+import com.beamlink.realtime.engine.SyncEvent
+
+class RemoteFileBrowserActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val graph = (application as BeamLinkApplication).appGraph
+
+        setContent {
+            BeamLinkTheme {
+                RemoteFileBrowserScreen(
+                    graph = graph,
+                    onBack = { finish() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteFileBrowserScreen(
+    graph: com.beamlink.mobile.AppGraph,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val c = AppleTheme.colors
+    var currentPath by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<RemoteFileEntry>>(emptyList()) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+
+    fun requestFolder(path: String) {
+        isLoading = true
+        errorMsg = null
+        currentPath = path
+        val sent = graph.engine.sendFileListRequest(path)
+        if (!sent) {
+            isLoading = false
+            errorMsg = "Mac is offline or not connected."
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        requestFolder("")
+        graph.engine.events.collect { event ->
+            if (event is SyncEvent.FileListReceived) {
+                isLoading = false
+                currentPath = event.payload.path
+                entries = event.payload.entries
+                errorMsg = event.payload.error
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.background)
+            .statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.card)
+                    .clickable {
+                        if (currentPath.isEmpty()) {
+                            onBack()
+                        } else {
+                            val parent = currentPath.substringBeforeLast('/', "")
+                            requestFolder(if (parent.count { it == '/' } <= 2) "" else parent)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "‹",
+                    color = c.label,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Mac Files",
+                    color = c.label,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (currentPath.isEmpty()) "Home folders" else currentPath,
+                    color = c.secondaryLabel,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.card)
+                    .clickable { requestFolder(currentPath) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sax_settings),
+                    contentDescription = "Refresh",
+                    tint = c.label,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        when {
+            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = c.blue)
+            }
+            errorMsg != null -> Box(
+                Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = errorMsg ?: "", color = c.secondaryLabel, fontSize = 14.sp)
+            }
+            entries.isEmpty() -> Box(
+                Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "This folder is empty.", color = c.secondaryLabel, fontSize = 14.sp)
+            }
+            else -> LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+            ) {
+                items(entries, key = { it.path }) { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(c.card)
+                            .clickable {
+                                if (entry.isDir) {
+                                    requestFolder(entry.path)
+                                } else {
+                                    val ok = graph.engine.sendFileDownloadRequest(entry.path)
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Downloading ${entry.name}..." else "Mac offline.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (entry.isDir) R.drawable.ic_sax_folder_open else R.drawable.ic_sax_document_upload
+                            ),
+                            contentDescription = null,
+                            tint = if (entry.isDir) c.blue else c.secondaryLabel,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.name,
+                                color = c.label,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!entry.isDir) {
+                                Text(
+                                    text = formatFileSize(entry.sizeBytes),
+                                    color = c.secondaryLabel,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        if (entry.isDir) {
+                            AppleChevron()
+                        } else {
+                            Text(
+                                text = "Get",
+                                color = c.blue,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    AppleListDivider(startIndent = 46.dp)
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
