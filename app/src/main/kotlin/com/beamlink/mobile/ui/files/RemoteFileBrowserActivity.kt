@@ -4,7 +4,13 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,15 +20,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -168,8 +177,16 @@ private fun RemoteFileBrowserScreen(
         }
 
         when {
-            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = c.blue)
+            isLoading -> MacFilesLoadingSkeleton()
+            errorMsg?.startsWith("__PERMISSION_PROMPT__:") == true ||
+                errorMsg?.startsWith("__PERMISSION_DENIED__:") == true -> {
+                val isDenied = errorMsg?.startsWith("__PERMISSION_DENIED__:") == true
+                val folderName = errorMsg?.substringAfter(":", "folder").orEmpty().ifBlank { "folder" }
+                MacPermissionPromptCard(
+                    folderName = folderName,
+                    isDenied = isDenied,
+                    onRetry = { requestFolder(currentPath) }
+                )
             }
             errorMsg != null -> Box(
                 Modifier.fillMaxSize().padding(24.dp),
@@ -247,6 +264,202 @@ private fun RemoteFileBrowserScreen(
                     AppleListDivider(startIndent = 46.dp)
                 }
                 item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MacFilesLoadingSkeleton() {
+    val c = AppleTheme.colors
+    val infinite = rememberInfiniteTransition(label = "skeletonPulse")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "skeletonAlpha"
+    )
+    val widths = listOf(0.58f, 0.42f, 0.66f, 0.50f, 0.72f, 0.38f, 0.60f, 0.46f)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        widths.forEachIndexed { index, widthFraction ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.card)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(c.separator.copy(alpha = pulse))
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(widthFraction)
+                            .height(13.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(c.separator.copy(alpha = pulse))
+                    )
+                    if (index % 2 == 1) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.22f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(c.separator.copy(alpha = pulse * 0.75f))
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(c.separator.copy(alpha = pulse * 0.7f))
+                )
+            }
+            AppleListDivider(startIndent = 48.dp)
+        }
+    }
+}
+
+@Composable
+private fun MacPermissionPromptCard(
+    folderName: String,
+    isDenied: Boolean,
+    onRetry: () -> Unit
+) {
+    val c = AppleTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF1A1A1C))
+                .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(modifier = Modifier.size(64.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_sax_folder_open),
+                        contentDescription = null,
+                        tint = Color(0xFF5FC3F7),
+                        modifier = Modifier
+                            .size(54.dp)
+                            .align(Alignment.CenterStart)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .offset(x = 34.dp, y = 32.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color(0xFF0A84FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "!",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2C2C2E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "?",
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "“BeamLink” would like to access files in your $folderName folder.",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isDenied) {
+                        "Access was denied on your Mac. Open System Settings › Privacy & Security › Files and Folders, turn on $folderName for BeamLink, then tap Try Again."
+                    } else {
+                        "Look at your Mac screen and click Allow in the popup to view this folder."
+                    },
+                    color = Color(0xFFAEAEB2),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2C2C2E)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Don’t Allow",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isDenied) c.blue else Color(0xFF3A3A3C))
+                        .clickable { onRetry() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isDenied) "Try Again" else "Allow on Mac",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
