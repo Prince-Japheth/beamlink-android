@@ -367,7 +367,8 @@ class ScreenShareManager(
         _remoteVideoTrack.value = null
         _role.value = ScreenShareRole.IDLE
         _status.value = "Idle"
-        executor.execute { stopInternal() }
+        // Give the DataChannel a moment to flush the stop packet before closing the PeerConnection
+        mainHandler.postDelayed({ executor.execute { stopInternal() } }, 80L)
         return ScreenShareStopPayload(sessionId = sid)
     }
 
