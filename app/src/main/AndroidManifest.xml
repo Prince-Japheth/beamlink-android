@@ -286,6 +286,16 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <service
+            android:name=".service.BeamLinkNotificationListener"
+            android:exported="true"
+            android:label="BeamLink Notification Sync"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>
 
