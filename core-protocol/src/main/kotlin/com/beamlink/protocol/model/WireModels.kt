@@ -119,6 +119,48 @@ data class FileDownloadRequestPayload(
 )
 
 @Serializable
+data class CallStatePayload(
+    val type: String = "call_state",
+    val state: String,
+    val number: String,
+    val contactName: String? = null,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class CallActionPayload(
+    val type: String = "call_action",
+    val action: String,
+    val number: String? = null
+)
+
+@Serializable
+data class SmsReceivedPayload(
+    val type: String = "sms_received",
+    val id: String = java.util.UUID.randomUUID().toString().lowercase(),
+    val sender: String,
+    val contactName: String? = null,
+    val body: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class SmsSendPayload(
+    val type: String = "sms_send",
+    val to: String,
+    val body: String,
+    val requestId: String = java.util.UUID.randomUUID().toString().lowercase()
+)
+
+@Serializable
+data class SmsSendResultPayload(
+    val type: String = "sms_send_result",
+    val requestId: String,
+    val success: Boolean,
+    val error: String? = null
+)
+
+@Serializable
 data class TransferInitPayload(
     val type: String = "transfer_init",
     val transferId: String,
@@ -225,6 +267,11 @@ sealed interface ControlMessage {
     data class FileListReq(val payload: FileListRequestPayload) : ControlMessage
     data class FileListRes(val payload: FileListResponsePayload) : ControlMessage
     data class FileDownloadReq(val payload: FileDownloadRequestPayload) : ControlMessage
+    data class CallState(val payload: CallStatePayload) : ControlMessage
+    data class CallAction(val payload: CallActionPayload) : ControlMessage
+    data class SmsReceived(val payload: SmsReceivedPayload) : ControlMessage
+    data class SmsSend(val payload: SmsSendPayload) : ControlMessage
+    data class SmsSendResult(val payload: SmsSendResultPayload) : ControlMessage
     data class TransferInit(val payload: TransferInitPayload) : ControlMessage
     data class TransferAck(val payload: TransferAckPayload) : ControlMessage
     data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
@@ -246,6 +293,11 @@ sealed interface ControlMessage {
         is FileListReq -> WireJson.encodeToString(FileListRequestPayload.serializer(), payload)
         is FileListRes -> WireJson.encodeToString(FileListResponsePayload.serializer(), payload)
         is FileDownloadReq -> WireJson.encodeToString(FileDownloadRequestPayload.serializer(), payload)
+        is CallState -> WireJson.encodeToString(CallStatePayload.serializer(), payload)
+        is CallAction -> WireJson.encodeToString(CallActionPayload.serializer(), payload)
+        is SmsReceived -> WireJson.encodeToString(SmsReceivedPayload.serializer(), payload)
+        is SmsSend -> WireJson.encodeToString(SmsSendPayload.serializer(), payload)
+        is SmsSendResult -> WireJson.encodeToString(SmsSendResultPayload.serializer(), payload)
         is TransferInit -> WireJson.encodeToString(TransferInitPayload.serializer(), payload)
         is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
         is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
@@ -272,6 +324,11 @@ sealed interface ControlMessage {
                 "file_list_req" -> FileListReq(WireJson.decodeFromString(FileListRequestPayload.serializer(), json))
                 "file_list_res" -> FileListRes(WireJson.decodeFromString(FileListResponsePayload.serializer(), json))
                 "file_download_req" -> FileDownloadReq(WireJson.decodeFromString(FileDownloadRequestPayload.serializer(), json))
+                "call_state" -> CallState(WireJson.decodeFromString(CallStatePayload.serializer(), json))
+                "call_action" -> CallAction(WireJson.decodeFromString(CallActionPayload.serializer(), json))
+                "sms_received" -> SmsReceived(WireJson.decodeFromString(SmsReceivedPayload.serializer(), json))
+                "sms_send" -> SmsSend(WireJson.decodeFromString(SmsSendPayload.serializer(), json))
+                "sms_send_result" -> SmsSendResult(WireJson.decodeFromString(SmsSendResultPayload.serializer(), json))
                 "transfer_init" -> TransferInit(WireJson.decodeFromString(TransferInitPayload.serializer(), json))
                 "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
                 "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
