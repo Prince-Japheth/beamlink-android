@@ -503,7 +503,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+                                .padding(top = 10.dp, start = 8.dp, end = 8.dp)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(Color(0xFF1C1C1E).copy(alpha = 0.80f))
                                 .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
@@ -511,6 +511,13 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                             ToolbarSegment(label = if (isFillActive) "Fit" else "Fill") {
                                 if (isFillActive) resetFit() else applyFill()
                             }
@@ -558,16 +565,15 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             ToolbarSegment(label = "Hide") {
                                 showControls = false
                             }
-                            Spacer(Modifier.width(2.dp))
+                            }
+                            Spacer(Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(15.dp))
                                     .background(Color(0xFFFF3B30))
-                                    .pointerInput(Unit) {
-                                        detectTapGestures {
-                                            graph.stopScreenShare()
-                                            finish()
-                                        }
+                                    .clickable {
+                                        graph.stopScreenShare()
+                                        finish()
                                     }
                                     .padding(horizontal = 11.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
