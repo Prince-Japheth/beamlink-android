@@ -29,12 +29,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,11 +93,30 @@ private fun RemoteFileBrowserScreen(
     var entries by remember { mutableStateOf<List<RemoteFileEntry>>(emptyList()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isGridView by remember { mutableStateOf(false) }
+
+    val filteredEntries = remember(entries, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) entries
+        else {
+            val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            entries.filter { entry ->
+                val lower = entry.name.lowercase()
+                tokens.all { lower.contains(it) }
+            }.sortedWith(
+                compareByDescending<RemoteFileEntry> { it.name.lowercase().startsWith(q) }
+                    .thenByDescending { it.isDir }
+                    .thenBy { it.name.lowercase() }
+            )
+        }
+    }
 
     fun requestFolder(path: String) {
         isLoading = true
         errorMsg = null
         currentPath = path
+        searchQuery = ""
         val sent = graph.engine.sendFileListRequest(path)
         if (!sent) {
             isLoading = false
@@ -178,6 +204,22 @@ private fun RemoteFileBrowserScreen(
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(c.card)
+                    .clickable { isGridView = !isGridView },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isGridView) "≡" else "⊞",
+                    color = c.label,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.card)
                     .clickable { requestFolder(currentPath) },
                 contentAlignment = Alignment.Center
             ) {
@@ -196,6 +238,42 @@ private fun RemoteFileBrowserScreen(
                 if (target != currentPath) requestFolder(target)
             }
         )
+
+        if (entries.isNotEmpty() || searchQuery.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.card)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text("Search this folder...", color = c.tertiaryLabel, fontSize = 14.sp)
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        cursorBrush = SolidColor(c.blue),
+                        textStyle = TextStyle(color = c.label, fontSize = 14.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Text(
+                        text = "Clear",
+                        color = c.blue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { searchQuery = "" }
+                    )
+                }
+            }
+        }
 
         when {
             isLoading -> MacFilesLoadingSkeleton()
@@ -255,18 +333,77 @@ private fun RemoteFileBrowserScreen(
                     }
                 }
             }
-            entries.isEmpty() -> Box(
+            filteredEntries.isEmpty() -> Box(
                 Modifier.fillMaxSize().padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "This folder is empty.", color = c.secondaryLabel, fontSize = 14.sp)
+                Text(
+                    text = if (searchQuery.isEmpty()) "This folder is empty." else "No matches for “$searchQuery”.",
+                    color = c.secondaryLabel,
+                    fontSize = 14.sp
+                )
+            }
+            isGridView -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 104.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                gridItems(filteredEntries, key = { it.path }) { entry ->
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.card)
+                            .clickable {
+                                if (entry.isDir) {
+                                    requestFolder(entry.path)
+                                } else {
+                                    val ok = graph.engine.sendFileDownloadRequest(entry.path)
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Downloading ${entry.name}..." else "Mac offline.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (entry.isDir) R.drawable.ic_sax_folder_open else R.drawable.ic_sax_document_upload
+                            ),
+                            contentDescription = null,
+                            tint = if (entry.isDir) c.blue else c.secondaryLabel,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = entry.name,
+                            color = c.label,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!entry.isDir) {
+                            Text(
+                                text = formatFileSize(entry.sizeBytes),
+                                color = c.secondaryLabel,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
             }
             else -> LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
-                items(entries, key = { it.path }) { entry ->
+                items(filteredEntries, key = { it.path }) { entry ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -480,8 +617,8 @@ private fun MacPermissionPromptCard(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 28.dp, start = 24.dp, end = 24.dp),
-        contentAlignment = Alignment.TopCenter
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
