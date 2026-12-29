@@ -124,6 +124,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var showKeyboard by remember { mutableStateOf(false) }
                 var showGhostTour by remember { mutableStateOf(true) }
                 var panMode by remember { mutableStateOf(false) }
+                var dragMode by remember { mutableStateOf(false) }
                 var textDraft by remember { mutableStateOf("") }
                 var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
                 var videoSize by remember { mutableStateOf(IntSize(16, 10)) }
@@ -137,6 +138,7 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 val currentViewSize by rememberUpdatedState(viewSize)
                 val currentVideoSize by rememberUpdatedState(videoSize)
                 val currentPanMode by rememberUpdatedState(panMode)
+                val currentDragMode by rememberUpdatedState(dragMode)
                 val currentScale by rememberUpdatedState(zoomScale)
                 val currentPanX by rememberUpdatedState(panX)
                 val currentPanY by rememberUpdatedState(panY)
@@ -205,15 +207,17 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     applyZoomAndPan(zoomScale, panX, panY)
                 }
 
-                // In portrait, automatically fill the phone's full height and enable Pan mode so user can pan across width
+                // In portrait, fill full height and anchor to top-left so macOS menu bar & window show with no black bars
                 LaunchedEffect(isPortrait) {
                     if (isPortrait) {
                         delay(80)
                         val fill = computeFillScale(currentViewSize, currentVideoSize)
+                        val (maxX, maxY) = computeMaxPan(currentViewSize, currentVideoSize, fill)
                         zoomScale = fill
-                        panX = 0f
-                        panY = 0f
+                        panX = maxX
+                        panY = maxY
                         panMode = fill > 1.04f
+                        dragMode = false
                     } else {
                         resetFit()
                     }
@@ -322,6 +326,32 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                             val dx = pos.x - lastPos.x
                                             val dy = pos.y - lastPos.y
                                             applyZoomAndPan(currentScale, currentPanX + dx, currentPanY + dy)
+                                            change.consume()
+                                        }
+                                    } else if (currentDragMode) {
+                                        // Select / Drag mode: 1-finger swipe selects text directly on Mac
+                                        if (dist > touchSlop && !isDraggingMouse) {
+                                            val startNorm = mapToVideoNormalized(
+                                                startPos, currentViewSize, currentVideoSize,
+                                                currentScale, currentPanX, currentPanY
+                                            )
+                                            if (startNorm != null) {
+                                                isDraggingMouse = true
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "down", x = startNorm.first, y = startNorm.second)
+                                                )
+                                            }
+                                        }
+                                        if (isDraggingMouse) {
+                                            val norm = mapToVideoNormalized(
+                                                pos, currentViewSize, currentVideoSize,
+                                                currentScale, currentPanX, currentPanY
+                                            )
+                                            if (norm != null) {
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "move", x = norm.first, y = norm.second)
+                                                )
+                                            }
                                             change.consume()
                                         }
                                     } else {
@@ -490,6 +520,14 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 ) {
                                     resetFit()
                                 }
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(
+                                label = "Select",
+                                tint = if (dragMode) Color(0xFF0A84FF) else Color.White
+                            ) {
+                                dragMode = !dragMode
+                                if (dragMode) panMode = false
                             }
                             ToolbarDivider()
                             ToolbarSegment(
