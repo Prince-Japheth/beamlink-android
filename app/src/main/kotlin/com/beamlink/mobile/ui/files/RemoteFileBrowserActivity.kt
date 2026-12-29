@@ -3,7 +3,10 @@ package com.beamlink.mobile.ui.files
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -95,6 +98,18 @@ private fun RemoteFileBrowserScreen(
         }
     }
 
+    fun navigateUpOneLevel() {
+        if (currentPath.isEmpty()) {
+            onBack()
+        } else {
+            requestFolder(parentMacPath(currentPath))
+        }
+    }
+
+    BackHandler(enabled = currentPath.isNotEmpty()) {
+        navigateUpOneLevel()
+    }
+
     LaunchedEffect(Unit) {
         requestFolder("")
         graph.engine.events.collect { event ->
@@ -129,8 +144,7 @@ private fun RemoteFileBrowserScreen(
                         if (currentPath.isEmpty()) {
                             onBack()
                         } else {
-                            val parent = currentPath.substringBeforeLast('/', "")
-                            requestFolder(if (parent.count { it == '/' } <= 2) "" else parent)
+                            requestFolder("")
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -151,7 +165,7 @@ private fun RemoteFileBrowserScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (currentPath.isEmpty()) "Home folders" else currentPath,
+                    text = if (currentPath.isEmpty()) "Home folders" else currentPath.substringAfterLast('/'),
                     color = c.secondaryLabel,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -175,6 +189,13 @@ private fun RemoteFileBrowserScreen(
                 )
             }
         }
+
+        MacBreadcrumbBar(
+            currentPath = currentPath,
+            onSelectPath = { target ->
+                if (target != currentPath) requestFolder(target)
+            }
+        )
 
         when {
             isLoading -> MacFilesLoadingSkeleton()
@@ -264,6 +285,77 @@ private fun RemoteFileBrowserScreen(
                     AppleListDivider(startIndent = 46.dp)
                 }
                 item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+private data class MacBreadcrumb(val label: String, val path: String)
+
+private fun parentMacPath(path: String): String {
+    val parent = path.substringBeforeLast('/', "")
+    return if (parent.count { it == '/' } <= 2) "" else parent
+}
+
+private fun buildMacBreadcrumbs(currentPath: String): List<MacBreadcrumb> {
+    val crumbs = mutableListOf(MacBreadcrumb("Home", ""))
+    if (currentPath.isBlank()) return crumbs
+    val trimmed = currentPath.trimEnd('/')
+    val parts = trimmed.split('/').filter { it.isNotEmpty() }
+    // Paths on macOS look like /Users/<username>/Downloads/Sub/...
+    val homePrefixCount = if (parts.size >= 2 && parts[0] == "Users") 2 else 0
+    var acc = if (homePrefixCount > 0) "/" + parts.take(homePrefixCount).joinToString("/") else ""
+    for (i in homePrefixCount until parts.size) {
+        acc += "/${parts[i]}"
+        crumbs.add(MacBreadcrumb(parts[i], acc))
+    }
+    return crumbs
+}
+
+@Composable
+private fun MacBreadcrumbBar(
+    currentPath: String,
+    onSelectPath: (String) -> Unit
+) {
+    val c = AppleTheme.colors
+    val crumbs = remember(currentPath) { buildMacBreadcrumbs(currentPath) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(currentPath) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        crumbs.forEachIndexed { index, crumb ->
+            val isLast = index == crumbs.lastIndex
+            if (index > 0) {
+                Text(
+                    text = "›",
+                    color = c.tertiaryLabel,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isLast) c.blue.copy(alpha = 0.14f) else c.card)
+                    .clickable(enabled = !isLast) { onSelectPath(crumb.path) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = crumb.label,
+                    color = if (isLast) c.blue else c.secondaryLabel,
+                    fontSize = 12.sp,
+                    fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1
+                )
             }
         }
     }
