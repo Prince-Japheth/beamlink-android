@@ -183,6 +183,7 @@ class SyncForegroundService : Service() {
                 showPingNotification(event.from, event.message)
             }
             is SyncEvent.PongReceived -> graph.setStatusMessage("${event.from}: ${event.message}")
+            is SyncEvent.NotificationMirrorReceived -> Unit
             is SyncEvent.ClipboardTextReceived -> {
                 val prefs = graph.preferences.value
                 if ((prefs.autoSyncEnabled && prefs.syncText) || event.forceNotify) {
