@@ -184,6 +184,20 @@ class SyncForegroundService : Service() {
             }
             is SyncEvent.PongReceived -> graph.setStatusMessage("${event.from}: ${event.message}")
             is SyncEvent.NotificationMirrorReceived -> Unit
+            is SyncEvent.CallStateReceived -> Unit
+            is SyncEvent.SmsReceived -> Unit
+            is SyncEvent.SmsSendResultReceived -> Unit
+            is SyncEvent.CallActionReceived -> {
+                val status = com.beamlink.mobile.telephony.PhoneAndSmsController.handleCallAction(this, event.payload)
+                graph.setStatusMessage(status)
+            }
+            is SyncEvent.SmsSendRequested -> {
+                graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val result = com.beamlink.mobile.telephony.PhoneAndSmsController.handleSmsSend(this@SyncForegroundService, event.payload)
+                    graph.engine.sendSmsSendResult(result)
+                    graph.setStatusMessage(if (result.success) "SMS sent to ${event.payload.to}" else (result.error ?: "SMS failed"))
+                }
+            }
             is SyncEvent.FileListReceived -> Unit
             is SyncEvent.FileListRequested -> {
                 val req = event.payload
