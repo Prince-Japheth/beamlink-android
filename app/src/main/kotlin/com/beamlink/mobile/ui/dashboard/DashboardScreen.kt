@@ -105,6 +105,8 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val quickTileHintSeen by graph.quickTileHintSeen.collectAsState()
     val setupChecklistDismissed by graph.setupChecklistDismissed.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    var showAllRecent by remember { mutableStateOf(false) }
+    val recentPageSize = 4
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     var notificationsGranted by remember { mutableStateOf(isNotificationsGranted(context)) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
@@ -827,12 +829,14 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     )
                 }
             }
+            val visibleRecent = if (showAllRecent) recent else recent.take(recentPageSize)
+            val hasMoreRecent = recent.size > recentPageSize
             items(
-                count = recent.size,
-                key = { idx -> "recent_${recent[idx].id}" },
+                count = visibleRecent.size,
+                key = { idx -> "recent_${visibleRecent[idx].id}" },
                 contentType = { "recent_row" }
             ) { index ->
-                val record = recent[index]
+                val record = visibleRecent[index]
                 val hasFile = !record.localUri.isNullOrBlank()
                 val hasText = !record.textPreview.isNullOrBlank()
                 val subtitle = remember(record.direction, record.totalBytes, record.textPreview) {
@@ -849,7 +853,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     }
                 }
                 val isFirst = index == 0
-                val isLast = index == recent.lastIndex
+                val isLast = index == visibleRecent.lastIndex && !hasMoreRecent
                 val shape = remember(isFirst, isLast) {
                     when {
                         isFirst && isLast -> RoundedCornerShape(12.dp)
@@ -877,6 +881,29 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         onClick = if (hasFile || hasText) ({ openOrCopyRecent(context, record) }) else null
                     )
                     if (!isLast) AppleListDivider(startIndent = 57.dp)
+                }
+            }
+            if (hasMoreRecent) {
+                item(key = "recent_toggle", contentType = "recent_toggle") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .background(
+                                c.card,
+                                RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
+                            )
+                            .clickable { showAllRecent = !showAllRecent }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (showAllRecent) "Show less" else "View more (${recent.size - recentPageSize})",
+                            color = c.blue,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
