@@ -84,7 +84,8 @@ data class NotificationMirrorPayload(
     val packageName: String,
     val title: String,
     val body: String,
-    val postTs: Long = System.currentTimeMillis()
+    val postTs: Long = System.currentTimeMillis(),
+    val appIconBase64: String? = null
 )
 
 @Serializable
