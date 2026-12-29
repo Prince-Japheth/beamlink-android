@@ -11,6 +11,7 @@ import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -239,6 +240,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 var isDraggingMouse = false
                                 var isPanningSingle = false
                                 var longPressSent = false
+                                var threeFingerStartCentroid: Offset? = null
+                                var threeFingerSwipeSent = false
                                 var lastPos = startPos
 
                                 while (true) {
@@ -246,7 +249,40 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                     val pressed = event.changes.filter { it.pressed }
                                     if (pressed.isEmpty()) break
 
+                                    if (pressed.size >= 3) {
+                                        if (isDraggingMouse) {
+                                            graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
+                                            isDraggingMouse = false
+                                        }
+                                        multiTouchActive = true
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        if (threeFingerStartCentroid == null) {
+                                            threeFingerStartCentroid = centroid
+                                        } else if (!threeFingerSwipeSent) {
+                                            val startC = threeFingerStartCentroid!!
+                                            val dx = centroid.x - startC.x
+                                            val dy = centroid.y - startC.y
+                                            if (hypot(dx, dy) > 65f) {
+                                                val dir = if (abs(dx) > abs(dy)) {
+                                                    if (dx > 0f) "right" else "left"
+                                                } else {
+                                                    if (dy > 0f) "down" else "up"
+                                                }
+                                                graph.screenShare.sendControlEvent(
+                                                    RemoteControlEvent(kind = "three_finger_swipe", key = dir)
+                                                )
+                                                threeFingerSwipeSent = true
+                                            }
+                                        }
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        continue
+                                    }
+
                                     if (pressed.size >= 2) {
+                                        if (threeFingerSwipeSent) {
+                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                            continue
+                                        }
                                         if (isDraggingMouse) {
                                             graph.screenShare.sendControlEvent(RemoteControlEvent(kind = "up"))
                                             isDraggingMouse = false
@@ -647,7 +683,7 @@ private fun ToolbarSegment(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .pointerInput(Unit) { detectTapGestures { onClick() } }
+            .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
