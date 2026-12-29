@@ -174,6 +174,29 @@ fun SettingsScreen(graph: AppGraph) {
                     )
                 }
             )
+            AppleListDivider(startIndent = 57.dp)
+            AppleListRow(
+                title = "Sync Notifications",
+                subtitle = if (com.beamlink.mobile.service.BeamLinkNotificationListener.isAccessGranted(context)) {
+                    "Mirror phone notifications to Mac"
+                } else {
+                    "Requires Notification Access permission"
+                },
+                leading = { AppleIconBadge(R.drawable.ic_sax_notification, c.red) },
+                trailing = {
+                    AppleSwitch(
+                        checked = prefs.syncNotifications,
+                        onCheckedChange = { enabled ->
+                            graph.updatePreferences(prefs.copy(syncNotifications = enabled))
+                            if (enabled && !com.beamlink.mobile.service.BeamLinkNotificationListener.isAccessGranted(context)) {
+                                runCatching {
+                                    context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                            }
+                        }
+                    )
+                }
+            )
         }
 
         // Storage
