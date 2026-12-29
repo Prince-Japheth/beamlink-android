@@ -7,7 +7,12 @@ import com.beamlink.protocol.crypto.EnvelopeCipher
 import com.beamlink.protocol.crypto.KeyDerivation
 import com.beamlink.protocol.crypto.ReplayGuard
 import com.beamlink.protocol.crypto.sha256Hex
+import com.beamlink.protocol.model.CallActionPayload
+import com.beamlink.protocol.model.CallStatePayload
 import com.beamlink.protocol.model.ClipRequestPayload
+import com.beamlink.protocol.model.SmsReceivedPayload
+import com.beamlink.protocol.model.SmsSendPayload
+import com.beamlink.protocol.model.SmsSendResultPayload
 import com.beamlink.protocol.model.ClipTextPayload
 import com.beamlink.protocol.model.ConnectionState
 import com.beamlink.protocol.model.ControlMessage
@@ -75,6 +80,11 @@ sealed interface SyncEvent {
     data class FileListRequested(val from: String, val payload: FileListRequestPayload) : SyncEvent
     data class FileListReceived(val from: String, val payload: FileListResponsePayload) : SyncEvent
     data class FileDownloadRequested(val from: String, val payload: FileDownloadRequestPayload) : SyncEvent
+    data class CallStateReceived(val from: String, val payload: CallStatePayload) : SyncEvent
+    data class CallActionReceived(val from: String, val payload: CallActionPayload) : SyncEvent
+    data class SmsReceived(val from: String, val payload: SmsReceivedPayload) : SyncEvent
+    data class SmsSendRequested(val from: String, val payload: SmsSendPayload) : SyncEvent
+    data class SmsSendResultReceived(val from: String, val payload: SmsSendResultPayload) : SyncEvent
     data class TransferStarted(val record: TransferRecord) : SyncEvent
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
@@ -215,6 +225,15 @@ class SyncEngine(
 
     fun sendFileDownloadRequest(path: String): Boolean =
         sendControl(ControlMessage.FileDownloadReq(FileDownloadRequestPayload(path = path)))
+
+    fun sendCallState(payload: CallStatePayload): Boolean =
+        sendControl(ControlMessage.CallState(payload))
+
+    fun sendSmsReceived(payload: SmsReceivedPayload): Boolean =
+        sendControl(ControlMessage.SmsReceived(payload))
+
+    fun sendSmsSendResult(payload: SmsSendResultPayload): Boolean =
+        sendControl(ControlMessage.SmsSendResult(payload))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -485,6 +504,11 @@ class SyncEngine(
             is ControlMessage.FileListReq -> _events.tryEmit(SyncEvent.FileListRequested(senderName, message.payload))
             is ControlMessage.FileListRes -> _events.tryEmit(SyncEvent.FileListReceived(senderName, message.payload))
             is ControlMessage.FileDownloadReq -> _events.tryEmit(SyncEvent.FileDownloadRequested(senderName, message.payload))
+            is ControlMessage.CallState -> _events.tryEmit(SyncEvent.CallStateReceived(senderName, message.payload))
+            is ControlMessage.CallAction -> _events.tryEmit(SyncEvent.CallActionReceived(senderName, message.payload))
+            is ControlMessage.SmsReceived -> _events.tryEmit(SyncEvent.SmsReceived(senderName, message.payload))
+            is ControlMessage.SmsSend -> _events.tryEmit(SyncEvent.SmsSendRequested(senderName, message.payload))
+            is ControlMessage.SmsSendResult -> _events.tryEmit(SyncEvent.SmsSendResultReceived(senderName, message.payload))
             is ControlMessage.TransferInit -> {
                 val init = message.payload
                 runCatching {
