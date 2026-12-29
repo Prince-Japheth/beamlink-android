@@ -35,7 +35,8 @@ enum class TransferKind {
     @SerialName("clipboard_file") CLIPBOARD_FILE,
     @SerialName("clipboard_text_large") CLIPBOARD_TEXT_LARGE,
     @SerialName("share_media") SHARE_MEDIA,
-    @SerialName("share_file") SHARE_FILE
+    @SerialName("share_file") SHARE_FILE,
+    @SerialName("voice_note") VOICE_NOTE
 }
 
 @Serializable
