@@ -509,6 +509,8 @@ class ScreenShareManager(
         return w to h
     }
 
+    @Volatile private var disconnectRunnable: Runnable? = null
+
     private val pcObserver = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
@@ -516,14 +518,35 @@ class ScreenShareManager(
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> {
+                    disconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+                    disconnectRunnable = null
                     executor.execute { applyHighQualitySenderParameters() }
                     activeSessionId?.let { scheduleStatsLog(it) }
                     _status.value = if (_role.value == ScreenShareRole.SHARING) "Sharing screen (P2P live)" else "Viewing Mac screen (P2P live)"
                 }
-                PeerConnection.IceConnectionState.FAILED ->
-                    _status.value = "Connection failed (try TURN relay in Settings)"
-                PeerConnection.IceConnectionState.DISCONNECTED ->
+                PeerConnection.IceConnectionState.FAILED,
+                PeerConnection.IceConnectionState.CLOSED -> {
+                    disconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+                    disconnectRunnable = null
+                    val sid = activeSessionId
+                    if (sid != null && _role.value != ScreenShareRole.IDLE) {
+                        stopInternal()
+                        _status.value = "Screen share ended (peer disconnected)."
+                    }
+                }
+                PeerConnection.IceConnectionState.DISCONNECTED -> {
                     _status.value = "Reconnecting stream..."
+                    disconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val sid = activeSessionId
+                    val r = Runnable {
+                        if (activeSessionId == sid && _role.value != ScreenShareRole.IDLE) {
+                            stopInternal()
+                            _status.value = "Screen share ended (peer disconnected)."
+                        }
+                    }
+                    disconnectRunnable = r
+                    mainHandler.postDelayed(r, 3_000L)
+                }
                 else -> Unit
             }
         }
