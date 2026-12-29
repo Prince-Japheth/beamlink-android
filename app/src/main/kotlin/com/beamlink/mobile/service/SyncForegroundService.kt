@@ -184,6 +184,39 @@ class SyncForegroundService : Service() {
             }
             is SyncEvent.PongReceived -> graph.setStatusMessage("${event.from}: ${event.message}")
             is SyncEvent.NotificationMirrorReceived -> Unit
+            is SyncEvent.FileListReceived -> Unit
+            is SyncEvent.FileListRequested -> {
+                val req = event.payload
+                graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val response = buildAndroidFileListResponse(req.requestId, req.path)
+                    graph.engine.sendFileListResponse(response)
+                }
+            }
+            is SyncEvent.FileDownloadRequested -> {
+                val targetPath = event.payload.path
+                graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val file = resolveAllowedAndroidFile(targetPath) ?: return@launch
+                    val mime = android.webkit.MimeTypeMap.getSingleton()
+                        .getMimeTypeFromExtension(file.extension.lowercase())
+                        ?: "application/octet-stream"
+                    runCatching {
+                        graph.engine.sendFile(
+                            file = file,
+                            kind = if (mime.startsWith("image/") || mime.startsWith("video/")) {
+                                TransferKind.SHARE_MEDIA
+                            } else {
+                                TransferKind.SHARE_FILE
+                            },
+                            fileName = file.name,
+                            mimeType = mime,
+                            putInClipboard = false,
+                            deleteWhenFinished = false
+                        )
+                    }.onFailure {
+                        graph.setStatusMessage("File send failed: ${it.message}")
+                    }
+                }
+            }
             is SyncEvent.ClipboardTextReceived -> {
                 val prefs = graph.preferences.value
                 if ((prefs.autoSyncEnabled && prefs.syncText) || event.forceNotify) {
@@ -796,6 +829,78 @@ class SyncForegroundService : Service() {
             }
         }
     }
+}
+
+private fun allowedAndroidRoots(): List<Pair<String, File>> {
+    val pairs = listOf(
+        "Downloads" to android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+        "Pictures" to android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+        "DCIM" to android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM),
+        "Documents" to android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
+        "Movies" to android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES)
+    )
+    return pairs.filter { it.second != null && it.second.exists() }
+}
+
+private fun isAllowedAndroidPath(target: File): Boolean {
+    val canonical = runCatching { target.canonicalPath }.getOrNull() ?: return false
+    return allowedAndroidRoots().any { (_, root) ->
+        val rootPath = runCatching { root.canonicalPath }.getOrNull() ?: return@any false
+        canonical == rootPath || canonical.startsWith("$rootPath/")
+    }
+}
+
+private fun resolveAllowedAndroidFile(path: String): File? {
+    val f = File(path)
+    if (!f.exists() || !f.isFile) return null
+    return if (isAllowedAndroidPath(f)) f else null
+}
+
+private fun buildAndroidFileListResponse(
+    requestId: String,
+    path: String
+): com.beamlink.protocol.model.FileListResponsePayload {
+    if (path.isBlank()) {
+        val roots = allowedAndroidRoots().map { (label, dir) ->
+            com.beamlink.protocol.model.RemoteFileEntry(
+                name = label,
+                path = dir.absolutePath,
+                isDir = true,
+                sizeBytes = 0L
+            )
+        }
+        return com.beamlink.protocol.model.FileListResponsePayload(
+            requestId = requestId,
+            path = "",
+            entries = roots
+        )
+    }
+    val dir = File(path)
+    if (!isAllowedAndroidPath(dir)) {
+        return com.beamlink.protocol.model.FileListResponsePayload(
+            requestId = requestId,
+            path = path,
+            error = "Access denied outside shared folders."
+        )
+    }
+    val children = dir.listFiles()
+        ?.filter { !it.name.startsWith(".") }
+        ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+        ?.take(200)
+        ?.map {
+            com.beamlink.protocol.model.RemoteFileEntry(
+                name = it.name,
+                path = it.absolutePath,
+                isDir = it.isDirectory,
+                sizeBytes = if (it.isDirectory) 0L else it.length()
+            )
+        }
+        .orEmpty()
+    return com.beamlink.protocol.model.FileListResponsePayload(
+        requestId = requestId,
+        path = dir.absolutePath,
+        entries = children
+    )
 }
 
 class BootReceiver : BroadcastReceiver() {
