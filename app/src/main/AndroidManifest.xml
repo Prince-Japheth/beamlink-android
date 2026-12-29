@@ -286,6 +286,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <activity
+            android:name=".ui.files.RemoteFileBrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.BeamLink" />
+
         <service
             android:name=".service.BeamLinkNotificationListener"
             android:exported="true"
