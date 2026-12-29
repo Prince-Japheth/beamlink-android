@@ -115,7 +115,7 @@ private fun RemoteFileBrowserScreen(
         graph.engine.events.collect { event ->
             if (event is SyncEvent.FileListReceived) {
                 isLoading = false
-                currentPath = event.payload.path
+                currentPath = event.payload.path.removePrefix("__REQUEST_PERM__:")
                 entries = event.payload.entries
                 errorMsg = event.payload.error
             }
@@ -213,10 +213,16 @@ private fun RemoteFileBrowserScreen(
                     onRetry = {
                         Toast.makeText(
                             context,
-                            "Permission requested on your Mac",
+                            "Opening permission settings on your Mac...",
                             Toast.LENGTH_SHORT
                         ).show()
-                        requestFolder(currentPath)
+                        isLoading = true
+                        errorMsg = null
+                        val sent = graph.engine.sendFileListRequest("__REQUEST_PERM__:$currentPath")
+                        if (!sent) {
+                            isLoading = false
+                            errorMsg = "Mac is offline or not connected."
+                        }
                     }
                 )
             }
@@ -333,8 +339,9 @@ private fun parentMacPath(path: String): String {
 
 private fun buildMacBreadcrumbs(currentPath: String): List<MacBreadcrumb> {
     val crumbs = mutableListOf(MacBreadcrumb("Home", ""))
-    if (currentPath.isBlank()) return crumbs
-    val trimmed = currentPath.trimEnd('/')
+    val cleanPath = currentPath.removePrefix("__REQUEST_PERM__:")
+    if (cleanPath.isBlank()) return crumbs
+    val trimmed = cleanPath.trimEnd('/')
     val parts = trimmed.split('/').filter { it.isNotEmpty() }
     // Paths on macOS look like /Users/<username>/Downloads/Sub/...
     val homePrefixCount = if (parts.size >= 2 && parts[0] == "Users") 2 else 0
@@ -473,8 +480,8 @@ private fun MacPermissionPromptCard(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center
+            .padding(top = 28.dp, start = 24.dp, end = 24.dp),
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
