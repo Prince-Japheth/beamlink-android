@@ -534,6 +534,29 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+
+                // Browse Mac Files button
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.card)
+                        .clickable {
+                            context.startActivity(
+                                Intent(context, com.beamlink.mobile.ui.files.RemoteFileBrowserActivity::class.java)
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Browse Mac Files",
+                        color = c.label,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
