@@ -2,12 +2,18 @@ package com.beamlink.mobile.screenshare
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -21,6 +27,13 @@ class BeamLinkAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isSwipeInFlight = false
     private var swipeUnlockRunnable: Runnable? = null
+    private var cursorView: View? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
+    private var cursorX: Float = -1f
+    private var cursorY: Float = -1f
+    private val hideCursorRunnable = Runnable {
+        cursorView?.visibility = View.GONE
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -33,9 +46,74 @@ class BeamLinkAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         swipeUnlockRunnable?.let { mainHandler.removeCallbacks(it) }
         swipeUnlockRunnable = null
+        mainHandler.removeCallbacks(hideCursorRunnable)
+        removeCursorOverlay()
         isSwipeInFlight = false
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun showCursorAt(x: Float, y: Float) {
+        val (w, h) = displaySize()
+        cursorX = x.coerceIn(0f, w.toFloat())
+        cursorY = y.coerceIn(0f, h.toFloat())
+        val wm = getSystemService(WINDOW_SERVICE) as? WindowManager ?: return
+        val sizePx = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(24)
+        if (cursorView == null) {
+            val dot = object : View(this) {
+                private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(180, 0, 122, 255)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2.5f * resources.displayMetrics.density
+                }
+                private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                override fun onDraw(canvas: Canvas) {
+                    val cx = width / 2f
+                    val cy = height / 2f
+                    val r = (width / 2f) * 0.55f
+                    canvas.drawCircle(cx, cy, r, fillPaint)
+                    canvas.drawCircle(cx, cy, r, ringPaint)
+                }
+            }
+            val lp = WindowManager.LayoutParams(
+                sizePx,
+                sizePx,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                this.x = (cursorX - sizePx / 2f).toInt()
+                this.y = (cursorY - sizePx / 2f).toInt()
+            }
+            runCatching {
+                wm.addView(dot, lp)
+                cursorView = dot
+                cursorParams = lp
+            }
+        } else {
+            val lp = cursorParams ?: return
+            lp.x = (cursorX - sizePx / 2f).toInt()
+            lp.y = (cursorY - sizePx / 2f).toInt()
+            cursorView?.visibility = View.VISIBLE
+            runCatching { wm.updateViewLayout(cursorView, lp) }
+        }
+        mainHandler.removeCallbacks(hideCursorRunnable)
+        mainHandler.postDelayed(hideCursorRunnable, 2600L)
+    }
+
+    private fun removeCursorOverlay() {
+        val v = cursorView ?: return
+        cursorView = null
+        cursorParams = null
+        val wm = getSystemService(WINDOW_SERVICE) as? WindowManager ?: return
+        runCatching { wm.removeView(v) }
     }
 
     fun executeControlEvent(event: RemoteControlEvent) {
@@ -114,20 +192,25 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     )
                 }
                 "cursor_delta" -> {
-                    // Relative swipe for Mac touchpad -> Android screen
-                    if (isSwipeInFlight) return@Runnable
                     val (w, h) = displaySize()
-                    val cx = w * 0.5f
-                    val cy = h * 0.5f
-                    val dx = (event.dx * 2.5).toFloat().coerceIn(-w * 0.4f, w * 0.4f)
-                    val dy = (event.dy * 2.5).toFloat().coerceIn(-h * 0.4f, h * 0.4f)
-                    if (kotlin.math.hypot(dx, dy) < 6f) return@Runnable
-                    val path = Path().apply {
-                        moveTo(cx, cy)
-                        lineTo((cx + dx).coerceIn(10f, w - 10f), (cy + dy).coerceIn(10f, h - 10f))
+                    if (cursorX < 0f || cursorY < 0f) {
+                        cursorX = w * 0.5f
+                        cursorY = h * 0.5f
                     }
+                    val nx = (cursorX + (event.dx * 2.2).toFloat()).coerceIn(0f, w.toFloat())
+                    val ny = (cursorY + (event.dy * 2.2).toFloat()).coerceIn(0f, h.toFloat())
+                    showCursorAt(nx, ny)
+                    // Also allow relative swipe if requested as drag
+                    if (isSwipeInFlight) return@Runnable
+                }
+                "left_click" -> {
+                    val (w, h) = displaySize()
+                    val tx = if (cursorX >= 0f) cursorX else w * 0.5f
+                    val ty = if (cursorY >= 0f) cursorY else h * 0.5f
+                    showCursorAt(tx, ty)
+                    val path = Path().apply { moveTo(tx, ty) }
                     dispatchGesture(
-                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 50L)).build(),
+                        GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0L, 5L)).build(),
                         null,
                         null
                     )
@@ -136,6 +219,7 @@ class BeamLinkAccessibilityService : AccessibilityService() {
                     val (w, h) = displaySize()
                     val x1 = (event.x.coerceIn(0.0, 1.0) * w).toFloat()
                     val y1 = (event.y.coerceIn(0.0, 1.0) * h).toFloat()
+                    showCursorAt(x1, y1)
                     val path = Path().apply { moveTo(x1, y1) }
                     val stroke = GestureDescription.StrokeDescription(path, 0L, 5L)
                     dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
