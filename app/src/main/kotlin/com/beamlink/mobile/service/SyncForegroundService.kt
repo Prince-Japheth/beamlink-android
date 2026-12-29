@@ -883,11 +883,29 @@ private fun buildAndroidFileListResponse(
             error = "Access denied outside shared folders."
         )
     }
-    val children = dir.listFiles()
-        ?.filter { !it.name.startsWith(".") }
-        ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
-        ?.take(200)
-        ?.map {
+    val rawFiles = dir.listFiles()
+    if (rawFiles == null) {
+        return com.beamlink.protocol.model.FileListResponsePayload(
+            requestId = requestId,
+            path = path,
+            error = "__PERMISSION_DENIED__:${dir.name.ifBlank { "folder" }}"
+        )
+    }
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+        !android.os.Environment.isExternalStorageManager() &&
+        rawFiles.isEmpty()
+    ) {
+        return com.beamlink.protocol.model.FileListResponsePayload(
+            requestId = requestId,
+            path = path,
+            error = "__PERMISSION_DENIED__:${dir.name.ifBlank { "folder" }}"
+        )
+    }
+    val children = rawFiles
+        .filter { !it.name.startsWith(".") }
+        .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+        .take(200)
+        .map {
             com.beamlink.protocol.model.RemoteFileEntry(
                 name = it.name,
                 path = it.absolutePath,
@@ -895,7 +913,6 @@ private fun buildAndroidFileListResponse(
                 sizeBytes = if (it.isDirectory) 0L else it.length()
             )
         }
-        .orEmpty()
     return com.beamlink.protocol.model.FileListResponsePayload(
         requestId = requestId,
         path = dir.absolutePath,
