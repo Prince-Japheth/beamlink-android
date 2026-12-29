@@ -22,6 +22,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beamlink.mobile.AppGraph
 import com.beamlink.mobile.R
+import com.beamlink.mobile.audio.VoiceTalkManager
 import com.beamlink.mobile.screenshare.BeamLinkAccessibilityService
 import com.beamlink.mobile.screenshare.ScreenShareRole
 import com.beamlink.mobile.screenshare.ScreenShareService
@@ -120,6 +123,57 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         notificationsGranted = granted || isNotificationsGranted(context)
+    }
+
+    var micPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        micPermissionGranted = granted
+        if (granted) {
+            Toast.makeText(context, "Hold to Talk ready — hold the button to speak.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Microphone permission is needed for Hold to Talk.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    var isVoiceRecording by remember { mutableStateOf(false) }
+    var voiceElapsedSeconds by remember { mutableStateOf(0) }
+    LaunchedEffect(isVoiceRecording) {
+        if (isVoiceRecording) {
+            voiceElapsedSeconds = 0
+            while (isVoiceRecording) {
+                kotlinx.coroutines.delay(1000L)
+                voiceElapsedSeconds += 1
+                if (voiceElapsedSeconds >= 30) {
+                    isVoiceRecording = false
+                    val recorded = VoiceTalkManager.stopRecording()
+                    if (recorded != null) {
+                        graph.scope.launch(Dispatchers.IO) {
+                            runCatching {
+                                graph.engine.sendFile(
+                                    file = recorded,
+                                    kind = TransferKind.VOICE_NOTE,
+                                    fileName = "voice.m4a",
+                                    mimeType = "audio/mp4",
+                                    putInClipboard = false,
+                                    deleteWhenFinished = true
+                                )
+                            }.onFailure {
+                                recorded.delete()
+                                graph.setStatusMessage("Voice send failed: ${it.message}")
+                            }
+                        }
+                    }
+                    break
+                }
+            }
+        } else {
+            voiceElapsedSeconds = 0
+        }
     }
 
     LaunchedEffect(shareRole) {
@@ -416,6 +470,68 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         badgeColor = c.gray,
                         modifier = Modifier.weight(1f),
                         onClick = { requestAddQuickSettingsTile(context) }
+                    )
+                }
+
+                // Full-width flat Hold-to-Talk (walkie-talkie) button
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isVoiceRecording) c.red else c.card)
+                        .pointerInput(micPermissionGranted) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (!micPermissionGranted) {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        return@detectTapGestures
+                                    }
+                                    if (!VoiceTalkManager.startRecording(context)) {
+                                        Toast.makeText(context, "Couldn't start microphone.", Toast.LENGTH_SHORT).show()
+                                        return@detectTapGestures
+                                    }
+                                    isVoiceRecording = true
+                                    tryAwaitRelease()
+                                    if (isVoiceRecording) {
+                                        isVoiceRecording = false
+                                        val recorded = VoiceTalkManager.stopRecording()
+                                        if (recorded != null) {
+                                            graph.setStatusMessage("Sending voice message…")
+                                            graph.scope.launch(Dispatchers.IO) {
+                                                runCatching {
+                                                    graph.engine.sendFile(
+                                                        file = recorded,
+                                                        kind = TransferKind.VOICE_NOTE,
+                                                        fileName = "voice.m4a",
+                                                        mimeType = "audio/mp4",
+                                                        putInClipboard = false,
+                                                        deleteWhenFinished = true
+                                                    )
+                                                }.onFailure {
+                                                    recorded.delete()
+                                                    graph.setStatusMessage("Voice send failed: ${it.message}")
+                                                }
+                                            }
+                                        } else {
+                                            graph.setStatusMessage("Hold longer to send a voice message.")
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (isVoiceRecording) {
+                            "Release to Send (${voiceElapsedSeconds}s)"
+                        } else {
+                            "Hold to Talk"
+                        },
+                        color = if (isVoiceRecording) Color.White else c.label,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
