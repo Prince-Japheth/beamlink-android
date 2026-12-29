@@ -231,8 +231,10 @@ class SyncForegroundService : Service() {
             }
             is SyncEvent.TransferStarted -> {
                 graph.upsertActiveTransfer(event.record)
-                showProgressNotification(event.record, 0L)
-                progressThrottle[event.record.id] = System.currentTimeMillis() to 0
+                if (event.record.kind != TransferKind.VOICE_NOTE) {
+                    showProgressNotification(event.record, 0L)
+                    progressThrottle[event.record.id] = System.currentTimeMillis() to 0
+                }
             }
             is SyncEvent.TransferProgress -> {
                 graph.updateTransferProgress(event.id, event.bytes)
@@ -253,6 +255,11 @@ class SyncForegroundService : Service() {
                 graph.removeActiveTransfer(completed.transferId)
                 progressThrottle.remove(completed.transferId)
                 cancelNotification(progressNotificationId(completed.transferId))
+                if (completed.kind == TransferKind.VOICE_NOTE) {
+                    com.beamlink.mobile.audio.VoiceTalkManager.playIncoming(completed.file)
+                    graph.setStatusMessage("Playing voice message from ${event.from}…")
+                    return
+                }
                 val prefs = graph.preferences.value
                 var preview: String? = null
                 var localUri: String? = null
@@ -318,6 +325,10 @@ class SyncForegroundService : Service() {
                 progressThrottle.remove(event.id)
                 cancelNotification(progressNotificationId(event.id))
                 val finished = graph.removeActiveTransfer(event.id) ?: return
+                if (finished.kind == TransferKind.VOICE_NOTE) {
+                    graph.setStatusMessage("Voice message sent.")
+                    return
+                }
                 graph.appendRecent(
                     finished.copy(
                         transferredBytes = finished.totalBytes,
