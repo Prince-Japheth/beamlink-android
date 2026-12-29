@@ -19,8 +19,14 @@ import java.util.concurrent.ConcurrentHashMap
  * when the user enables "Sync Notifications" in Settings and grants Notification Access.
  */
 class BeamLinkNotificationListener : NotificationListenerService() {
+    private val lastByKey = ConcurrentHashMap<String, String>()
     private val recentSignatures = ConcurrentHashMap<String, Long>()
     private val appIconCache = ConcurrentHashMap<String, String>()
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        val key = sbn?.key ?: return
+        lastByKey.remove(key)
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val statusBarNotif = sbn ?: return
@@ -44,14 +50,31 @@ class BeamLinkNotificationListener : NotificationListenerService() {
             )?.toString()?.trim().orEmpty()
         if (title.isEmpty() && body.isEmpty()) return
 
-        // Deduplicate rapid reposts within 3 seconds.
-        val sig = "$pkg|$title|$body"
+        // Suppress repeated progress-bar / FLAG_ONLY_ALERT_ONCE updates for the same notification key
+        // while the title & body are unchanged (or while progress is ticking).
+        val key = statusBarNotif.key
+        val textSig = "$pkg|$title|$body"
+        val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val isIndeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val hasProgress = progressMax > 0 || isIndeterminate
+        val prevText = lastByKey[key]
+        if (prevText != null) {
+            if (prevText == textSig) return
+            if (hasProgress && (notif.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) return
+        }
+        lastByKey[key] = textSig
+        if (lastByKey.size > 256) {
+            lastByKey.clear()
+            lastByKey[key] = textSig
+        }
+
+        // Deduplicate rapid reposts across different keys within 5 seconds.
         val now = System.currentTimeMillis()
-        val prev = recentSignatures[sig]
-        if (prev != null && now - prev < 3_000L) return
-        recentSignatures[sig] = now
+        val prev = recentSignatures[textSig]
+        if (prev != null && now - prev < 5_000L) return
+        recentSignatures[textSig] = now
         if (recentSignatures.size > 128) {
-            recentSignatures.entries.removeIf { now - it.value > 15_000L }
+            recentSignatures.entries.removeIf { now - it.value > 30_000L }
         }
 
         val appName = runCatching {
@@ -61,7 +84,8 @@ class BeamLinkNotificationListener : NotificationListenerService() {
 
         val iconBase64 = getOrEncodeAppIcon(pkg)
         val payload = NotificationMirrorPayload(
-            id = "${statusBarNotif.key.hashCode()}-$now",
+            // Stable ID per Android notification key so macOS replaces/updates it in place.
+            id = "mirror-${key.hashCode()}",
             appName = appName.take(40),
             packageName = pkg.take(80),
             title = title.take(120),
