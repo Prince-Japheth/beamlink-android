@@ -89,6 +89,36 @@ data class NotificationMirrorPayload(
 )
 
 @Serializable
+data class RemoteFileEntry(
+    val name: String,
+    val path: String,
+    val isDir: Boolean,
+    val sizeBytes: Long = 0L
+)
+
+@Serializable
+data class FileListRequestPayload(
+    val type: String = "file_list_req",
+    val requestId: String = java.util.UUID.randomUUID().toString().lowercase(),
+    val path: String = ""
+)
+
+@Serializable
+data class FileListResponsePayload(
+    val type: String = "file_list_res",
+    val requestId: String,
+    val path: String,
+    val entries: List<RemoteFileEntry> = emptyList(),
+    val error: String? = null
+)
+
+@Serializable
+data class FileDownloadRequestPayload(
+    val type: String = "file_download_req",
+    val path: String
+)
+
+@Serializable
 data class TransferInitPayload(
     val type: String = "transfer_init",
     val transferId: String,
@@ -192,6 +222,9 @@ sealed interface ControlMessage {
     data class ClipText(val payload: ClipTextPayload) : ControlMessage
     data class ClipRequest(val payload: ClipRequestPayload) : ControlMessage
     data class NotificationMirror(val payload: NotificationMirrorPayload) : ControlMessage
+    data class FileListReq(val payload: FileListRequestPayload) : ControlMessage
+    data class FileListRes(val payload: FileListResponsePayload) : ControlMessage
+    data class FileDownloadReq(val payload: FileDownloadRequestPayload) : ControlMessage
     data class TransferInit(val payload: TransferInitPayload) : ControlMessage
     data class TransferAck(val payload: TransferAckPayload) : ControlMessage
     data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
@@ -210,6 +243,9 @@ sealed interface ControlMessage {
         is ClipText -> WireJson.encodeToString(ClipTextPayload.serializer(), payload)
         is ClipRequest -> WireJson.encodeToString(ClipRequestPayload.serializer(), payload)
         is NotificationMirror -> WireJson.encodeToString(NotificationMirrorPayload.serializer(), payload)
+        is FileListReq -> WireJson.encodeToString(FileListRequestPayload.serializer(), payload)
+        is FileListRes -> WireJson.encodeToString(FileListResponsePayload.serializer(), payload)
+        is FileDownloadReq -> WireJson.encodeToString(FileDownloadRequestPayload.serializer(), payload)
         is TransferInit -> WireJson.encodeToString(TransferInitPayload.serializer(), payload)
         is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
         is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
@@ -233,6 +269,9 @@ sealed interface ControlMessage {
                 "clip_text" -> ClipText(WireJson.decodeFromString(ClipTextPayload.serializer(), json))
                 "clip_request" -> ClipRequest(WireJson.decodeFromString(ClipRequestPayload.serializer(), json))
                 "notification_mirror" -> NotificationMirror(WireJson.decodeFromString(NotificationMirrorPayload.serializer(), json))
+                "file_list_req" -> FileListReq(WireJson.decodeFromString(FileListRequestPayload.serializer(), json))
+                "file_list_res" -> FileListRes(WireJson.decodeFromString(FileListResponsePayload.serializer(), json))
+                "file_download_req" -> FileDownloadReq(WireJson.decodeFromString(FileDownloadRequestPayload.serializer(), json))
                 "transfer_init" -> TransferInit(WireJson.decodeFromString(TransferInitPayload.serializer(), json))
                 "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
                 "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
