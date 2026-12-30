@@ -598,40 +598,88 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
 
-        // Screen Mirroring section
+        // Camera & Mic section
         item(key = "camera_mic", contentType = "section") {
+            var phoneFacing by remember { mutableStateOf("back") }
+            val launchPhoneStream: (String) -> Unit = { mode ->
+                val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, phoneFacing)
+                }
+                context.startActivity(intent)
+            }
+            val launchMacStream: (String) -> Unit = { mode ->
+                graph.engine.sendMediaStreamRequest(mode = mode, facing = "front")
+                val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
+                }
+                context.startActivity(intent)
+            }
+
             AppleSectionHeader("Camera & Mic")
             AppleGroupedSection {
-                AppleListRow(
-                    title = "Stream Phone Camera & Mic",
-                    subtitle = "Send live video & audio to Mac",
-                    leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.blue) },
-                    trailing = { AppleChevron() },
-                    onClick = {
-                        val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
-                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
-                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, "both")
-                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, "back")
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Use Phone on Mac", color = c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Mic feeds “BeamLink Phone Mic” • Cam feeds OBS", color = c.secondaryLabel, fontSize = 12.sp)
                         }
-                        context.startActivity(intent)
-                    }
-                )
-                AppleListDivider(startIndent = 57.dp)
-                AppleListRow(
-                    title = "Use Mac Camera & Mic",
-                    subtitle = "Stream live from Mac to phone",
-                    leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.green) },
-                    trailing = { AppleChevron() },
-                    onClick = {
-                        graph.engine.sendMediaStreamRequest(mode = "both", facing = "front")
-                        val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
-                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
-                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, "both")
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(c.secondaryFill)
+                                .clickable { phoneFacing = if (phoneFacing == "back") "front" else "back" }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(if (phoneFacing == "back") "Back" else "Front", color = c.label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
-                        context.startActivity(intent)
                     }
-                )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("both" to "Cam + Mic", "camera" to "Camera", "mic" to "Mic").forEach { (mode, label) ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (mode == "both") c.blue else c.secondaryFill)
+                                    .clickable { launchPhoneStream(mode) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (mode == "both") Color.White else c.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                AppleListDivider()
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text("Use Mac on Phone", color = c.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Stream Mac webcam or mic live to this phone", color = c.secondaryLabel, fontSize = 12.sp)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("both" to "Cam + Mic", "camera" to "Camera", "mic" to "Mic").forEach { (mode, label) ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (mode == "both") c.green else c.secondaryFill)
+                                    .clickable { launchMacStream(mode) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(label, color = if (mode == "both") Color.White else c.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
             }
+            AppleSectionFooter("Android doesn't let apps replace the system camera/mic in WhatsApp or Meet without root, so Mac Camera/Mic streams inside BeamLink (and appears in Android's camera picker).")
         }
 
         item(key = "screen_mirroring", contentType = "section") {
