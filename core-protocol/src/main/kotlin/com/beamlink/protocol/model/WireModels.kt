@@ -161,6 +161,47 @@ data class SmsSendResultPayload(
 )
 
 @Serializable
+data class MediaStreamRequestPayload(
+    val type: String = "media_stream_request",
+    val mode: String = "both",
+    val facing: String = "back"
+)
+
+@Serializable
+data class MediaStreamStopPayload(
+    val type: String = "media_stream_stop",
+    val sessionId: String,
+    val reason: String = "Stopped by user"
+)
+
+@Serializable
+data class MediaOfferPayload(
+    val type: String = "media_offer",
+    val sessionId: String,
+    val sdp: String,
+    val hasVideo: Boolean,
+    val hasAudio: Boolean,
+    val mode: String = "both",
+    val facing: String = "back"
+)
+
+@Serializable
+data class MediaAnswerPayload(
+    val type: String = "media_answer",
+    val sessionId: String,
+    val sdp: String
+)
+
+@Serializable
+data class MediaIcePayload(
+    val type: String = "media_ice",
+    val sessionId: String,
+    val candidate: String,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int
+)
+
+@Serializable
 data class TransferInitPayload(
     val type: String = "transfer_init",
     val transferId: String,
@@ -272,6 +313,11 @@ sealed interface ControlMessage {
     data class SmsReceived(val payload: SmsReceivedPayload) : ControlMessage
     data class SmsSend(val payload: SmsSendPayload) : ControlMessage
     data class SmsSendResult(val payload: SmsSendResultPayload) : ControlMessage
+    data class MediaStreamRequest(val payload: MediaStreamRequestPayload) : ControlMessage
+    data class MediaStreamStop(val payload: MediaStreamStopPayload) : ControlMessage
+    data class MediaOffer(val payload: MediaOfferPayload) : ControlMessage
+    data class MediaAnswer(val payload: MediaAnswerPayload) : ControlMessage
+    data class MediaIce(val payload: MediaIcePayload) : ControlMessage
     data class TransferInit(val payload: TransferInitPayload) : ControlMessage
     data class TransferAck(val payload: TransferAckPayload) : ControlMessage
     data class TransferComplete(val payload: TransferCompletePayload) : ControlMessage
@@ -298,6 +344,11 @@ sealed interface ControlMessage {
         is SmsReceived -> WireJson.encodeToString(SmsReceivedPayload.serializer(), payload)
         is SmsSend -> WireJson.encodeToString(SmsSendPayload.serializer(), payload)
         is SmsSendResult -> WireJson.encodeToString(SmsSendResultPayload.serializer(), payload)
+        is MediaStreamRequest -> WireJson.encodeToString(MediaStreamRequestPayload.serializer(), payload)
+        is MediaStreamStop -> WireJson.encodeToString(MediaStreamStopPayload.serializer(), payload)
+        is MediaOffer -> WireJson.encodeToString(MediaOfferPayload.serializer(), payload)
+        is MediaAnswer -> WireJson.encodeToString(MediaAnswerPayload.serializer(), payload)
+        is MediaIce -> WireJson.encodeToString(MediaIcePayload.serializer(), payload)
         is TransferInit -> WireJson.encodeToString(TransferInitPayload.serializer(), payload)
         is TransferAck -> WireJson.encodeToString(TransferAckPayload.serializer(), payload)
         is TransferComplete -> WireJson.encodeToString(TransferCompletePayload.serializer(), payload)
@@ -329,6 +380,11 @@ sealed interface ControlMessage {
                 "sms_received" -> SmsReceived(WireJson.decodeFromString(SmsReceivedPayload.serializer(), json))
                 "sms_send" -> SmsSend(WireJson.decodeFromString(SmsSendPayload.serializer(), json))
                 "sms_send_result" -> SmsSendResult(WireJson.decodeFromString(SmsSendResultPayload.serializer(), json))
+                "media_stream_request" -> MediaStreamRequest(WireJson.decodeFromString(MediaStreamRequestPayload.serializer(), json))
+                "media_stream_stop" -> MediaStreamStop(WireJson.decodeFromString(MediaStreamStopPayload.serializer(), json))
+                "media_offer" -> MediaOffer(WireJson.decodeFromString(MediaOfferPayload.serializer(), json))
+                "media_answer" -> MediaAnswer(WireJson.decodeFromString(MediaAnswerPayload.serializer(), json))
+                "media_ice" -> MediaIce(WireJson.decodeFromString(MediaIcePayload.serializer(), json))
                 "transfer_init" -> TransferInit(WireJson.decodeFromString(TransferInitPayload.serializer(), json))
                 "transfer_ack" -> TransferAck(WireJson.decodeFromString(TransferAckPayload.serializer(), json))
                 "transfer_complete" -> TransferComplete(WireJson.decodeFromString(TransferCompletePayload.serializer(), json))
