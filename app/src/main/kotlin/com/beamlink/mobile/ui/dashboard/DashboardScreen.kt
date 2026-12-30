@@ -599,6 +599,41 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         // Screen Mirroring section
+        item(key = "camera_mic", contentType = "section") {
+            AppleSectionHeader("Camera & Mic")
+            AppleGroupedSection {
+                AppleListRow(
+                    title = "Stream Phone Camera & Mic",
+                    subtitle = "Send live video & audio to Mac",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.blue) },
+                    trailing = { AppleChevron() },
+                    onClick = {
+                        val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
+                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, "both")
+                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, "back")
+                        }
+                        context.startActivity(intent)
+                    }
+                )
+                AppleListDivider(startIndent = 57.dp)
+                AppleListRow(
+                    title = "Use Mac Camera & Mic",
+                    subtitle = "Stream live from Mac to phone",
+                    leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.green) },
+                    trailing = { AppleChevron() },
+                    onClick = {
+                        graph.engine.sendMediaStreamRequest(mode = "both", facing = "front")
+                        val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
+                            putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, "both")
+                        }
+                        context.startActivity(intent)
+                    }
+                )
+            }
+        }
+
         item(key = "screen_mirroring", contentType = "section") {
             AppleSectionHeader("Screen Mirroring")
             AppleGroupedSection {
