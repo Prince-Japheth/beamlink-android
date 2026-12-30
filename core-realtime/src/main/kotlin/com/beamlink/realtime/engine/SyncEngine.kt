@@ -22,6 +22,11 @@ import com.beamlink.protocol.model.FileDownloadRequestPayload
 import com.beamlink.protocol.model.FileListRequestPayload
 import com.beamlink.protocol.model.FileListResponsePayload
 import com.beamlink.protocol.model.HelloPayload
+import com.beamlink.protocol.model.MediaAnswerPayload
+import com.beamlink.protocol.model.MediaIcePayload
+import com.beamlink.protocol.model.MediaOfferPayload
+import com.beamlink.protocol.model.MediaStreamRequestPayload
+import com.beamlink.protocol.model.MediaStreamStopPayload
 import com.beamlink.protocol.model.NotificationMirrorPayload
 import com.beamlink.protocol.model.PairedDevice
 import com.beamlink.protocol.model.PingPayload
@@ -85,6 +90,11 @@ sealed interface SyncEvent {
     data class SmsReceived(val from: String, val payload: SmsReceivedPayload) : SyncEvent
     data class SmsSendRequested(val from: String, val payload: SmsSendPayload) : SyncEvent
     data class SmsSendResultReceived(val from: String, val payload: SmsSendResultPayload) : SyncEvent
+    data class MediaStreamRequested(val from: String, val payload: MediaStreamRequestPayload) : SyncEvent
+    data class MediaStreamStopped(val from: String, val payload: MediaStreamStopPayload) : SyncEvent
+    data class MediaOfferReceived(val from: String, val payload: MediaOfferPayload) : SyncEvent
+    data class MediaAnswerReceived(val from: String, val payload: MediaAnswerPayload) : SyncEvent
+    data class MediaIceReceived(val from: String, val payload: MediaIcePayload) : SyncEvent
     data class TransferStarted(val record: TransferRecord) : SyncEvent
     data class TransferProgress(val id: String, val bytes: Long, val total: Long) : SyncEvent
     data class TransferCompleted(val completed: CompletedIncomingTransfer, val from: String) : SyncEvent
@@ -234,6 +244,21 @@ class SyncEngine(
 
     fun sendSmsSendResult(payload: SmsSendResultPayload): Boolean =
         sendControl(ControlMessage.SmsSendResult(payload))
+
+    fun sendMediaStreamRequest(mode: String = "both", facing: String = "back"): Boolean =
+        sendControl(ControlMessage.MediaStreamRequest(MediaStreamRequestPayload(mode = mode, facing = facing)))
+
+    fun sendMediaStreamStop(payload: MediaStreamStopPayload): Boolean =
+        sendControl(ControlMessage.MediaStreamStop(payload))
+
+    fun sendMediaOffer(payload: MediaOfferPayload): Boolean =
+        sendControl(ControlMessage.MediaOffer(payload))
+
+    fun sendMediaAnswer(payload: MediaAnswerPayload): Boolean =
+        sendControl(ControlMessage.MediaAnswer(payload))
+
+    fun sendMediaIce(payload: MediaIcePayload): Boolean =
+        sendControl(ControlMessage.MediaIce(payload))
 
     suspend fun sendClipboardText(text: String, forceNotify: Boolean = false): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -509,6 +534,11 @@ class SyncEngine(
             is ControlMessage.SmsReceived -> _events.tryEmit(SyncEvent.SmsReceived(senderName, message.payload))
             is ControlMessage.SmsSend -> _events.tryEmit(SyncEvent.SmsSendRequested(senderName, message.payload))
             is ControlMessage.SmsSendResult -> _events.tryEmit(SyncEvent.SmsSendResultReceived(senderName, message.payload))
+            is ControlMessage.MediaStreamRequest -> _events.tryEmit(SyncEvent.MediaStreamRequested(senderName, message.payload))
+            is ControlMessage.MediaStreamStop -> _events.tryEmit(SyncEvent.MediaStreamStopped(senderName, message.payload))
+            is ControlMessage.MediaOffer -> _events.tryEmit(SyncEvent.MediaOfferReceived(senderName, message.payload))
+            is ControlMessage.MediaAnswer -> _events.tryEmit(SyncEvent.MediaAnswerReceived(senderName, message.payload))
+            is ControlMessage.MediaIce -> _events.tryEmit(SyncEvent.MediaIceReceived(senderName, message.payload))
             is ControlMessage.TransferInit -> {
                 val init = message.payload
                 runCatching {
