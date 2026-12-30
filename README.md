@@ -110,6 +110,7 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
   - Tap **View Mac Screen** to stream your Mac desktop in landscape with touch (tap = click, hold = right-click, drag) and a **Keys** typing bar.
   - Tap **Share Screen to Mac** to stream your phone screen + internal audio to your Mac.
   - For restrictive NATs/cellular networks where direct P2P cannot connect, add an optional **TURN server** under **Settings**.
+  - **OS Limitations:** Screen share pauses when either device sleeps or locks, remote control is blocked on lock screens, macOS suspends capture with the lid closed unless an external/virtual display is active, Android blanks `FLAG_SECURE` (banking/DRM/password) apps, and Android 14+ requires tapping **Start now** for each share.
 - **Camera & Mic (First-Time Tour Built In):**
   - On the Dashboard under **Camera & Mic**, choose **Back/Front** and tap **Cam + Mic**, **Camera**, or **Mic** for either **Use Phone on Mac** or **Use Mac on Phone**. A 3-step quick tour appears on first use (replay anytime with **Guide**). On your Mac, these controls live under **BeamLink › Pairing & Settings › Camera & Mic**.
   - **Android Camera Picker:** Any app that launches Android's system camera chooser (`ACTION_IMAGE_CAPTURE`) can pick **BeamLink Mac Camera** to snap a photo from your Mac's webcam.
