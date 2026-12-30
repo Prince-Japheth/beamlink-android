@@ -303,6 +303,13 @@
             android:exported="false"
             android:theme="@style/Theme.BeamLink" />
 
+        <activity
+            android:name=".media.CameraMicActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.BeamLink" />
+
         <service
             android:name=".service.BeamLinkNotificationListener"
             android:exported="true"
