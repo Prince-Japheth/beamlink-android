@@ -606,6 +606,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             val prefs = remember { context.getSharedPreferences("beamlink_ui", Context.MODE_PRIVATE) }
             var phoneFacing by remember { mutableStateOf("back") }
             var showTour by remember { mutableStateOf(false) }
+            var tourFilterMode by remember { mutableStateOf<String?>(null) }
             var pendingTourAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val startPhoneStream: (String) -> Unit = { mode ->
@@ -624,30 +625,37 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 }
                 context.startActivity(intent)
             }
-            val runWithTour: (() -> Unit) -> Unit = { action ->
-                if (!prefs.getBoolean("camera_mic_tour_seen", false)) {
+            val runWithTour: (String, () -> Unit) -> Unit = { mode, action ->
+                val seenKey = "camera_mic_tour_seen_$mode"
+                if (!prefs.getBoolean(seenKey, false)) {
+                    tourFilterMode = mode
                     pendingTourAction = action
                     showTour = true
                 } else {
                     action()
                 }
             }
-            val launchPhoneStream: (String) -> Unit = { mode -> runWithTour { startPhoneStream(mode) } }
-            val launchMacStream: (String) -> Unit = { mode -> runWithTour { startMacStream(mode) } }
+            val launchPhoneStream: (String) -> Unit = { mode -> runWithTour(mode) { startPhoneStream(mode) } }
+            val launchMacStream: (String) -> Unit = { mode -> runWithTour(mode) { startMacStream(mode) } }
 
             if (showTour) {
                 CameraMicTourDialog(
+                    filterMode = tourFilterMode,
                     onDismiss = {
-                        prefs.edit().putBoolean("camera_mic_tour_seen", true).apply()
+                        val key = tourFilterMode?.let { "camera_mic_tour_seen_$it" } ?: "camera_mic_tour_seen"
+                        prefs.edit().putBoolean(key, true).apply()
                         showTour = false
                         val action = pendingTourAction
                         pendingTourAction = null
+                        tourFilterMode = null
                         action?.invoke()
                     },
                     onSkip = {
-                        prefs.edit().putBoolean("camera_mic_tour_seen", true).apply()
+                        val key = tourFilterMode?.let { "camera_mic_tour_seen_$it" } ?: "camera_mic_tour_seen"
+                        prefs.edit().putBoolean(key, true).apply()
                         showTour = false
                         pendingTourAction = null
+                        tourFilterMode = null
                     }
                 )
             }
@@ -666,6 +674,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
+                            tourFilterMode = null
                             pendingTourAction = null
                             showTour = true
                         }
@@ -1278,39 +1287,50 @@ private fun requestAddQuickSettingsTile(context: Context) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CameraMicTourDialog(
+    filterMode: String? = null,
     onDismiss: () -> Unit,
     onSkip: () -> Unit
 ) {
     val c = AppleTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var step by remember { mutableStateOf(0) }
-    data class TourStep(val iconRes: Int, val tint: Color, val title: String, val body: String, val caption: String)
-    val steps = remember(c) {
+    var step by remember(filterMode) { mutableStateOf(0) }
+    data class TourStep(val mode: String, val iconRes: Int, val tint: Color, val title: String, val body: String, val caption: String)
+    val allSteps = remember(c) {
         listOf(
             TourStep(
+                mode = "mic",
                 iconRes = R.drawable.ic_sax_settings,
                 tint = c.blue,
                 title = "Phone Mic as a Real Mac Mic",
-                body = "On your Mac, open BeamLink › Pairing & Settings › Camera & Mic and click “Enable Mac Virtual Mic” once. “BeamLink Phone Mic” will appear in Zoom, Google Meet, FaceTime, and Discord.",
-                caption = "Step 1 • One-time Mac setup"
+                body = "On your Mac, open BeamLink › Pairing & Settings › Camera & Mic and click “Enable Mac Virtual Mic”. macOS will show a standard admin prompt saying it couldn't verify the script — enter your password once so “BeamLink Phone Mic” appears in Zoom, Google Meet, FaceTime, and Discord.",
+                caption = "One-time Mac setup"
             ),
             TourStep(
+                mode = "camera",
                 iconRes = R.drawable.ic_sax_monitor,
                 tint = c.indigo,
                 title = "Phone Camera as a Mac Webcam",
                 body = "On your Mac, open Pairing & Settings › Camera & Mic, click “Copy OBS URL”, add a Browser Source in OBS Studio (http://127.0.0.1:47470/), then press Start Virtual Camera — or use Pop-Out Clean Window.",
-                caption = "Step 2 • Live video feed"
+                caption = "Live video feed"
             ),
             TourStep(
+                mode = "both",
                 iconRes = R.drawable.ic_sax_element_plus,
                 tint = c.green,
                 title = "Cam + Mic, Camera, or Mic Only",
                 body = "Use the separate mode buttons in either direction. Because non-root Android 15 blocks replacing the system camera inside WhatsApp or Meet, BeamLink registers “BeamLink Mac Camera” in Android's camera picker.",
-                caption = "Step 3 • Flexible modes"
+                caption = "Flexible modes"
             )
         )
     }
-    val current = steps[step]
+    val steps = remember(allSteps, filterMode) {
+        when (filterMode) {
+            "mic" -> allSteps.filter { it.mode == "mic" }
+            "camera" -> allSteps.filter { it.mode == "camera" }
+            else -> allSteps
+        }
+    }
+    val current = steps[step.coerceIn(0, steps.lastIndex)]
 
     ModalBottomSheet(
         onDismissRequest = onSkip,
@@ -1380,23 +1400,25 @@ private fun CameraMicTourDialog(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                steps.indices.forEach { idx ->
-                    val isActive = idx == step
-                    Box(
-                        modifier = Modifier
-                            .height(6.dp)
-                            .size(width = if (isActive) 22.dp else 6.dp, height = 6.dp)
-                            .clip(CircleShape)
-                            .background(if (isActive) c.blue else c.secondaryFill)
-                    )
+            if (steps.size > 1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    steps.indices.forEach { idx ->
+                        val isActive = idx == step
+                        Box(
+                            modifier = Modifier
+                                .height(6.dp)
+                                .size(width = if (isActive) 22.dp else 6.dp, height = 6.dp)
+                                .clip(CircleShape)
+                                .background(if (isActive) c.blue else c.secondaryFill)
+                        )
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(22.dp))
+            }
 
             Box(
                 modifier = Modifier
