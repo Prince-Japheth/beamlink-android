@@ -310,6 +310,18 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.BeamLink" />
 
+        <activity
+            android:name=".media.MacCameraCaptureActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="true"
+            android:label="BeamLink Mac Camera"
+            android:theme="@style/Theme.BeamLink">
+            <intent-filter>
+                <action android:name="android.media.action.IMAGE_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".service.BeamLinkNotificationListener"
             android:exported="true"
