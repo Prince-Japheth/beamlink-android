@@ -198,6 +198,27 @@ class SyncForegroundService : Service() {
                     graph.setStatusMessage(if (result.success) "SMS sent to ${event.payload.to}" else (result.error ?: "SMS failed"))
                 }
             }
+            is SyncEvent.MediaStreamRequested -> {
+                val launch = Intent(this, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, event.payload.mode)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, event.payload.facing)
+                }
+                runCatching { startActivity(launch) }
+            }
+            is SyncEvent.MediaOfferReceived -> {
+                graph.cameraMic.handleRemoteOffer(event.payload)
+                val launch = Intent(this, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
+                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, event.payload.mode)
+                }
+                runCatching { startActivity(launch) }
+            }
+            is SyncEvent.MediaAnswerReceived -> graph.cameraMic.handleRemoteAnswer(event.payload)
+            is SyncEvent.MediaIceReceived -> graph.cameraMic.handleRemoteIce(event.payload)
+            is SyncEvent.MediaStreamStopped -> graph.cameraMic.handleRemoteStop(event.payload)
             is SyncEvent.FileListReceived -> Unit
             is SyncEvent.FileListRequested -> {
                 val req = event.payload
