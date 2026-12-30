@@ -1,9 +1,18 @@
 package com.beamlink.mobile.media
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.beamlink.protocol.model.MediaAnswerPayload
 import com.beamlink.protocol.model.MediaIcePayload
 import com.beamlink.protocol.model.MediaOfferPayload
@@ -11,7 +20,6 @@ import com.beamlink.protocol.model.MediaStreamStopPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera1Enumerator
 import org.webrtc.Camera2Enumerator
@@ -31,8 +39,10 @@ import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
+import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class MediaStreamRole {
     IDLE,
@@ -42,7 +52,8 @@ enum class MediaStreamRole {
 
 /**
  * Bidirectional WebRTC camera & microphone bridge on Android.
- * Runs independently of screen sharing so both features stay clean and reliable.
+ * Sends Android mic audio as low-latency 48kHz Int16 mono PCM over an unordered DataChannel
+ * (`beamlink-mic-pcm`) so macOS can feed it straight into the system-wide "BeamLink Phone Mic".
  */
 class CameraMicManager(
     private val context: Context,
@@ -53,6 +64,9 @@ class CameraMicManager(
 ) {
     companion object {
         private const val TAG = "BeamLinkCamMic"
+        const val MIC_PCM_CHANNEL_LABEL = "beamlink-mic-pcm"
+        private const val SAMPLE_RATE = 48_000
+        private const val FRAME_BYTES = 1920 // 20 ms of 48kHz Int16 mono PCM
         private val DEFAULT_ICE_SERVERS = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
@@ -79,10 +93,16 @@ class CameraMicManager(
     private var peerConnection: PeerConnection? = null
     private var videoCapturer: CameraVideoCapturer? = null
     private var videoSource: VideoSource? = null
-    private var localAudioSource: AudioSource? = null
-    private var localAudioTrack: AudioTrack? = null
     private var remoteAudioTrack: AudioTrack? = null
+    private var micDataChannel: DataChannel? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
+
+    private var audioRecord: AudioRecord? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var audioThread: Thread? = null
+    private val audioRunning = AtomicBoolean(false)
+
     private val pendingRemoteIce = ArrayList<IceCandidate>()
     @Volatile private var hasRemoteDescription = false
     @Volatile private var activeSessionId: String? = null
@@ -152,17 +172,23 @@ class CameraMicManager(
             }
 
             if (wantAudio) {
-                val constraints = MediaConstraints().apply {
-                    mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
-                    mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
-                    mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+                val init = DataChannel.Init().apply {
+                    ordered = false
+                    maxRetransmits = 0
                 }
-                val aSrc = factory.createAudioSource(constraints)
-                localAudioSource = aSrc
-                val at = factory.createAudioTrack("mic0", aSrc)
-                at.setEnabled(true)
-                localAudioTrack = at
-                pc.addTrack(at, listOf("beamlink-cammic"))
+                micDataChannel = pc.createDataChannel(MIC_PCM_CHANNEL_LABEL, init)?.also { dc ->
+                    dc.registerObserver(object : DataChannel.Observer {
+                        override fun onBufferedAmountChange(previousAmount: Long) {}
+                        override fun onStateChange() {
+                            if (dc.state() == DataChannel.State.OPEN) {
+                                startMicPcmCapture()
+                            } else if (dc.state() == DataChannel.State.CLOSED) {
+                                stopMicPcmCapture()
+                            }
+                        }
+                        override fun onMessage(buffer: DataChannel.Buffer?) {}
+                    })
+                }
             }
 
             val offerConstraints = MediaConstraints().apply {
@@ -192,6 +218,87 @@ class CameraMicManager(
                 }
             }, offerConstraints)
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startMicPcmCapture() {
+        if (audioRunning.get()) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "RECORD_AUDIO permission not granted; skipping mic PCM capture.")
+            return
+        }
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) return
+        val bufSize = maxOf(minBuf * 2, FRAME_BYTES * 4)
+        val record = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufSize
+            )
+        }.getOrNull() ?: return
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { record.release() }
+            return
+        }
+
+        if (AcousticEchoCanceler.isAvailable()) {
+            echoCanceler = runCatching {
+                AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+        if (NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = runCatching {
+                NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+
+        audioRecord = record
+        audioRunning.set(true)
+        runCatching { record.startRecording() }.onFailure {
+            stopMicPcmCapture()
+            return
+        }
+
+        audioThread = Thread({
+            val packet = ByteArray(FRAME_BYTES)
+            while (audioRunning.get()) {
+                val read = runCatching { record.read(packet, 0, packet.size) }.getOrDefault(-1)
+                if (read <= 0) continue
+                val dc = micDataChannel ?: continue
+                if (dc.state() != DataChannel.State.OPEN || _isMuted.value) continue
+                if (dc.bufferedAmount() >= 64_000L) continue
+                val copy = if (read == packet.size) packet.clone() else packet.copyOf(read)
+                dc.send(DataChannel.Buffer(ByteBuffer.wrap(copy), true))
+            }
+        }, "BeamLink-MicPCM").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY - 1
+            start()
+        }
+    }
+
+    private fun stopMicPcmCapture() {
+        audioRunning.set(false)
+        audioThread?.let { t ->
+            runCatching { t.join(250) }
+        }
+        audioThread = null
+        runCatching { echoCanceler?.release() }
+        echoCanceler = null
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = null
+        audioRecord?.let { r ->
+            runCatching { r.stop() }
+            runCatching { r.release() }
+        }
+        audioRecord = null
     }
 
     fun handleRemoteOffer(payload: MediaOfferPayload) {
@@ -298,9 +405,7 @@ class CameraMicManager(
     fun toggleMute() {
         val next = !_isMuted.value
         _isMuted.value = next
-        if (_role.value == MediaStreamRole.SHARING) {
-            localAudioTrack?.setEnabled(!next)
-        } else {
+        if (_role.value != MediaStreamRole.SHARING) {
             remoteAudioTrack?.setEnabled(!next)
         }
     }
@@ -309,6 +414,11 @@ class CameraMicManager(
         activeSessionId = null
         hasRemoteDescription = false
         pendingRemoteIce.clear()
+        stopMicPcmCapture()
+        runCatching { micDataChannel?.unregisterObserver() }
+        runCatching { micDataChannel?.close() }
+        runCatching { micDataChannel?.dispose() }
+        micDataChannel = null
         runCatching { videoCapturer?.stopCapture() }
         runCatching { videoCapturer?.dispose() }
         videoCapturer = null
@@ -316,10 +426,6 @@ class CameraMicManager(
         surfaceTextureHelper = null
         runCatching { videoSource?.dispose() }
         videoSource = null
-        runCatching { localAudioTrack?.dispose() }
-        localAudioTrack = null
-        runCatching { localAudioSource?.dispose() }
-        localAudioSource = null
         remoteAudioTrack = null
         runCatching { peerConnection?.close() }
         runCatching { peerConnection?.dispose() }
@@ -430,4 +536,3 @@ class CameraMicManager(
         override fun onSetFailure(error: String?) { Log.w(TAG, "SDP set failed: $error") }
     }
 }
-
