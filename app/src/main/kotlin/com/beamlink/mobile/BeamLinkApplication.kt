@@ -79,7 +79,8 @@ class AppGraph(val app: Application) {
             onIceCandidate = { ice -> engine.sendMediaIce(ice) },
             onSessionStopped = { reason ->
                 _lastStatusMessage.value = reason ?: "Camera/Mic stopped."
-            }
+            },
+            preferencesProvider = { preferences.value }
         )
     }
 

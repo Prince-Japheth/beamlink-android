@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.beamlink.androidcore.security.SyncPreferences
 import com.beamlink.protocol.model.MediaAnswerPayload
 import com.beamlink.protocol.model.MediaIcePayload
 import com.beamlink.protocol.model.MediaOfferPayload
@@ -60,7 +61,8 @@ class CameraMicManager(
     private val onOfferCreated: (MediaOfferPayload) -> Unit,
     private val onAnswerCreated: (MediaAnswerPayload) -> Unit,
     private val onIceCandidate: (MediaIcePayload) -> Unit,
-    private val onSessionStopped: (String?) -> Unit
+    private val onSessionStopped: (String?) -> Unit,
+    private val preferencesProvider: () -> SyncPreferences = { SyncPreferences() }
 ) {
     companion object {
         private const val TAG = "BeamLinkCamMic"
@@ -144,7 +146,7 @@ class CameraMicManager(
             val wantVideo = mode == "camera" || mode == "both"
             val wantAudio = mode == "mic" || mode == "both"
 
-            val pc = makePeerConnection() ?: run {
+            val pc = makePeerConnection(sid) ?: run {
                 _status.value = "Could not create WebRTC peer connection."
                 stopInternal()
                 return@execute
@@ -312,7 +314,7 @@ class CameraMicManager(
             hasRemoteDescription = false
             pendingRemoteIce.clear()
 
-            val pc = makePeerConnection() ?: run {
+            val pc = makePeerConnection(payload.sessionId) ?: run {
                 stopInternal()
                 return@execute
             }
@@ -443,14 +445,27 @@ class CameraMicManager(
         pendingRemoteIce.clear()
     }
 
-    private fun makePeerConnection(): PeerConnection? {
-        val config = PeerConnection.RTCConfiguration(DEFAULT_ICE_SERVERS).apply {
+    private fun makePeerConnection(sessionId: String): PeerConnection? {
+        val preferences = preferencesProvider()
+        val iceServers = DEFAULT_ICE_SERVERS.toMutableList()
+        if (preferences.turnUrl.isNotBlank()) {
+            val builder = PeerConnection.IceServer.builder(preferences.turnUrl.trim())
+            if (preferences.turnUsername.isNotBlank()) builder.setUsername(preferences.turnUsername.trim())
+            if (preferences.turnPassword.isNotEmpty()) builder.setPassword(preferences.turnPassword)
+            iceServers += builder.createIceServer()
+            Log.i(TAG, "Using configured TURN relay for camera/mic session")
+        } else {
+            Log.i(TAG, "No TURN relay configured for camera/mic session")
+        }
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         return factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+                if (sessionId != activeSessionId) return
+                Log.i(TAG, "ICE state=$state session=$sessionId")
                 when (state) {
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
@@ -462,9 +477,14 @@ class CameraMicManager(
                     }
                     PeerConnection.IceConnectionState.FAILED,
                     PeerConnection.IceConnectionState.CLOSED -> {
-                        if (_role.value != MediaStreamRole.IDLE) {
-                            stopInternal()
-                            mainHandler.post { onSessionStopped("Camera/Mic connection closed.") }
+                        if (_role.value != MediaStreamRole.IDLE && activeSessionId == sessionId) {
+                            // Do not dispose a PeerConnection inside its native observer callback.
+                            // close() can synchronously report CLOSED and recursively re-enter teardown.
+                            activeSessionId = null
+                            executor.execute {
+                                stopInternal()
+                                mainHandler.post { onSessionStopped("Camera/Mic connection closed.") }
+                            }
                         }
                     }
                     else -> Unit
@@ -473,12 +493,13 @@ class CameraMicManager(
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
             override fun onIceCandidate(candidate: IceCandidate?) {
-                val sid = activeSessionId ?: return
+                if (sessionId != activeSessionId) return
                 candidate ?: return
                 mainHandler.post {
+                    if (sessionId != activeSessionId) return@post
                     onIceCandidate(
                         MediaIcePayload(
-                            sessionId = sid,
+                            sessionId = sessionId,
                             candidate = candidate.sdp,
                             sdpMid = candidate.sdpMid,
                             sdpMLineIndex = candidate.sdpMLineIndex

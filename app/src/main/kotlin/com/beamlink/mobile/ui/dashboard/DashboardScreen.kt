@@ -90,7 +90,6 @@ import com.beamlink.mobile.ui.theme.AppleTheme
 import com.beamlink.protocol.model.ConnectionState
 import com.beamlink.protocol.model.TransferDirection
 import com.beamlink.protocol.model.TransferKind
-import com.beamlink.protocol.model.TransferRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -102,14 +101,11 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val peers by graph.engine.peers.collectAsState()
     val prefs by graph.preferences.collectAsState()
     val active by graph.activeTransfers.collectAsState()
-    val recent by graph.recentTransfers.collectAsState()
     val lastMessage by graph.lastStatusMessage.collectAsState()
     val shareRole by graph.screenShare.role.collectAsState()
     val quickTileHintSeen by graph.quickTileHintSeen.collectAsState()
     val setupChecklistDismissed by graph.setupChecklistDismissed.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var showAllRecent by remember { mutableStateOf(false) }
-    val recentPageSize = 4
     var touchControlEnabled by remember { mutableStateOf(BeamLinkAccessibilityService.isEnabled) }
     var notificationsGranted by remember { mutableStateOf(isNotificationsGranted(context)) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
@@ -977,104 +973,6 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             }
         }
 
-        // Recent Activity
-        if (recent.isNotEmpty()) {
-            item(key = "recent_header", contentType = "section_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    AppleSectionHeader("Recent")
-                    Text(
-                        text = "Clear",
-                        color = c.blue,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .padding(end = 24.dp, top = 12.dp)
-                            .clickable { graph.clearRecent() }
-                    )
-                }
-            }
-            val visibleRecent = if (showAllRecent) recent else recent.take(recentPageSize)
-            val hasMoreRecent = recent.size > recentPageSize
-            items(
-                count = visibleRecent.size,
-                key = { idx -> "recent_${visibleRecent[idx].id}" },
-                contentType = { "recent_row" }
-            ) { index ->
-                val record = visibleRecent[index]
-                val hasFile = !record.localUri.isNullOrBlank()
-                val hasText = !record.textPreview.isNullOrBlank()
-                val subtitle = remember(record.direction, record.totalBytes, record.textPreview) {
-                    buildString {
-                        append(if (record.direction == TransferDirection.OUTGOING) "Sent" else "Received")
-                        if (record.totalBytes > 0L) {
-                            append(" • ")
-                            append(formatSize(record.totalBytes))
-                        }
-                        if (hasText) {
-                            append(" • ")
-                            append(record.textPreview.orEmpty().take(36))
-                        }
-                    }
-                }
-                val isFirst = index == 0
-                val isLast = index == visibleRecent.lastIndex && !hasMoreRecent
-                val shape = remember(isFirst, isLast) {
-                    when {
-                        isFirst && isLast -> RoundedCornerShape(12.dp)
-                        isFirst -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                        isLast -> RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
-                        else -> RoundedCornerShape(0.dp)
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .background(c.card, shape)
-                ) {
-                    AppleListRow(
-                        title = record.fileName,
-                        subtitle = subtitle,
-                        leading = {
-                            AppleIconBadge(
-                                iconRes = if (hasFile) R.drawable.ic_sax_document_upload else R.drawable.ic_sax_clipboard_export,
-                                backgroundColor = if (record.direction == TransferDirection.OUTGOING) c.blue else c.green
-                            )
-                        },
-                        trailing = if (hasFile || hasText) ({ AppleChevron() }) else null,
-                        onClick = if (hasFile || hasText) ({ openOrCopyRecent(context, record) }) else null
-                    )
-                    if (!isLast) AppleListDivider(startIndent = 57.dp)
-                }
-            }
-            if (hasMoreRecent) {
-                item(key = "recent_toggle", contentType = "recent_toggle") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .background(
-                                c.card,
-                                RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)
-                            )
-                            .clickable { showAllRecent = !showAllRecent }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (showAllRecent) "Show less" else "View more (${recent.size - recentPageSize})",
-                            color = c.blue,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1180,95 +1078,6 @@ private fun QuickActionTile(
             )
         }
     }
-}
-
-private fun openOrCopyRecent(context: Context, record: TransferRecord) {
-    val rawUri = record.localUri
-    if (!rawUri.isNullOrBlank()) {
-        val uri = Uri.parse(rawUri)
-        val isApk = record.fileName.endsWith(".apk", ignoreCase = true) ||
-            record.mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
-        val mime = if (isApk) "application/vnd.android.package-archive" else record.mimeType.ifBlank { "*/*" }
-
-        if (isApk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(context, "Allow BeamLink to install unknown apps, then tap again.", Toast.LENGTH_LONG).show()
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                )
-            }
-            return
-        }
-
-        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val downloadsIntent = Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val samsungFilesIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(
-                android.provider.DocumentsContract.buildRootUri(
-                    "com.android.externalstorage.documents",
-                    "primary"
-                ),
-                android.provider.DocumentsContract.Document.MIME_TYPE_DIR
-            )
-            setPackage("com.sec.android.app.myfiles")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val opened = runCatching {
-            if (isApk) {
-                context.startActivity(viewIntent)
-            } else {
-                val extras = mutableListOf<Intent>(downloadsIntent)
-                if (samsungFilesIntent.resolveActivity(context.packageManager) != null) {
-                    extras.add(samsungFilesIntent)
-                }
-                val chooser = Intent.createChooser(viewIntent, "Open ${record.fileName}").apply {
-                    putExtra(Intent.EXTRA_INITIAL_INTENTS, extras.toTypedArray())
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(chooser)
-            }
-            true
-        }.getOrDefault(false)
-
-        if (!opened) {
-            val openedFiles = runCatching {
-                context.startActivity(
-                    if (samsungFilesIntent.resolveActivity(context.packageManager) != null) {
-                        samsungFilesIntent
-                    } else {
-                        downloadsIntent
-                    }
-                )
-                true
-            }.getOrDefault(false)
-            Toast.makeText(
-                context,
-                if (openedFiles) "Saved in Downloads/BeamLink" else "Saved as ${record.fileName}",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-        return
-    }
-    val text = record.textPreview
-    if (!text.isNullOrBlank()) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        manager?.setPrimaryClip(ClipData.newPlainText("BeamLink", text))
-        Toast.makeText(context, "Copied text to clipboard", Toast.LENGTH_SHORT).show()
-    }
-}
-
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
-    bytes >= 1_024L -> "${bytes / 1_024L} KB"
-    else -> "$bytes B"
 }
 
 private fun isAllFilesAccessGranted(context: Context): Boolean {
