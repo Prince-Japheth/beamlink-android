@@ -111,7 +111,7 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
   - Tap **Share Screen to Mac** to stream your phone screen + internal audio to your Mac.
   - For restrictive NATs/cellular networks where direct P2P cannot connect, add an optional **TURN server** under **Settings**.
 - **Camera & Mic (First-Time Tour Built In):**
-  - On the Dashboard under **Camera & Mic**, choose **Back/Front** and tap **Cam + Mic**, **Camera**, or **Mic** for either **Use Phone on Mac** or **Use Mac on Phone**. A 3-step quick tour appears on first use (replay anytime with **Guide**).
+  - On the Dashboard under **Camera & Mic**, choose **Back/Front** and tap **Cam + Mic**, **Camera**, or **Mic** for either **Use Phone on Mac** or **Use Mac on Phone**. A 3-step quick tour appears on first use (replay anytime with **Guide**). On your Mac, these controls live under **BeamLink › Pairing & Settings › Camera & Mic**.
   - **Android Camera Picker:** Any app that launches Android's system camera chooser (`ACTION_IMAGE_CAPTURE`) can pick **BeamLink Mac Camera** to snap a photo from your Mac's webcam.
   - *Note:* Non-root Android 15 does not allow apps to replace the system Camera2/microphone device inside WhatsApp or Google Meet, so live Mac → Phone streams play inside BeamLink.
 - **Ping Mac:** Tap **Ping Mac** on the Dashboard to ring your Mac continuously until stopped.
