@@ -745,7 +745,29 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
         }
 
         item(key = "screen_mirroring", contentType = "section") {
-            AppleSectionHeader("Screen Mirroring")
+            var showShareLimits by remember { mutableStateOf(false) }
+
+            if (showShareLimits) {
+                ScreenShareLimitsSheet(onDismiss = { showShareLimits = false })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AppleSectionHeader("Screen Mirroring")
+                Text(
+                    text = "About Limits",
+                    color = c.blue,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { showShareLimits = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
             AppleGroupedSection {
                 when (shareRole) {
                     ScreenShareRole.SHARING -> {
@@ -832,6 +854,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     }
                 )
             }
+            AppleSectionFooter("Screen share pauses when either device sleeps or locks, and banking/DRM apps appear black by OS design.")
         }
 
         // Clipboard section
@@ -1450,5 +1473,97 @@ private fun CameraMicTourDialog(
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScreenShareLimitsSheet(
+    onDismiss: () -> Unit
+) {
+    val c = AppleTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.card,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(c.secondaryFill)
+            )
+        },
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Screen Share Limitations",
+                    color = c.label,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "These restrictions are enforced by macOS and Android for security and power management.",
+                    color = c.secondaryLabel,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ON MAC", color = c.secondaryLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LimitBullet("Sleep", "Screen capture pauses when your Mac sleeps — wake it first.")
+                LimitBullet("Locked screen", "Capture blanks and remote control is blocked until unlocked.")
+                LimitBullet("Lid closed", "Display output stops unless an external or virtual display is active.")
+            }
+
+            AppleListDivider()
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ON ANDROID", color = c.secondaryLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LimitBullet("Sleep & lock", "Sharing pauses when locked; remote touch is blocked on the lock screen.")
+                LimitBullet("Protected apps", "Banking, passwords, Netflix, and view-once media appear black.")
+                LimitBullet("Session prompt", "Android 14+ asks you to confirm “Start now” for each share.")
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.blue)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Got It",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LimitBullet(title: String, detail: String) {
+    val c = AppleTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, color = c.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(detail, color = c.secondaryLabel, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
