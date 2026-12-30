@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -600,8 +601,12 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
 
         // Camera & Mic section
         item(key = "camera_mic", contentType = "section") {
+            val prefs = remember { context.getSharedPreferences("beamlink_ui", Context.MODE_PRIVATE) }
             var phoneFacing by remember { mutableStateOf("back") }
-            val launchPhoneStream: (String) -> Unit = { mode ->
+            var showTour by remember { mutableStateOf(false) }
+            var pendingTourAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+            val startPhoneStream: (String) -> Unit = { mode ->
                 val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
                     putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
                     putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
@@ -609,7 +614,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 }
                 context.startActivity(intent)
             }
-            val launchMacStream: (String) -> Unit = { mode ->
+            val startMacStream: (String) -> Unit = { mode ->
                 graph.engine.sendMediaStreamRequest(mode = mode, facing = "front")
                 val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
                     putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
@@ -617,8 +622,54 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 }
                 context.startActivity(intent)
             }
+            val runWithTour: (() -> Unit) -> Unit = { action ->
+                if (!prefs.getBoolean("camera_mic_tour_seen", false)) {
+                    pendingTourAction = action
+                    showTour = true
+                } else {
+                    action()
+                }
+            }
+            val launchPhoneStream: (String) -> Unit = { mode -> runWithTour { startPhoneStream(mode) } }
+            val launchMacStream: (String) -> Unit = { mode -> runWithTour { startMacStream(mode) } }
 
-            AppleSectionHeader("Camera & Mic")
+            if (showTour) {
+                CameraMicTourDialog(
+                    onDismiss = {
+                        prefs.edit().putBoolean("camera_mic_tour_seen", true).apply()
+                        showTour = false
+                        val action = pendingTourAction
+                        pendingTourAction = null
+                        action?.invoke()
+                    },
+                    onSkip = {
+                        prefs.edit().putBoolean("camera_mic_tour_seen", true).apply()
+                        showTour = false
+                        pendingTourAction = null
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AppleSectionHeader("Camera & Mic")
+                Text(
+                    text = "Guide",
+                    color = c.blue,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            pendingTourAction = null
+                            showTour = true
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
             AppleGroupedSection {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -1219,5 +1270,96 @@ private fun requestAddQuickSettingsTile(context: Context) {
             "Swipe down Quick Settings, tap Edit, and drag 'Send Clipboard' in.",
             Toast.LENGTH_LONG
         ).show()
+    }
+}
+
+@Composable
+private fun CameraMicTourDialog(
+    onDismiss: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val c = AppleTheme.colors
+    var step by remember { mutableStateOf(0) }
+    val steps = remember {
+        listOf(
+            "Phone Mic as a Real Mac Mic" to
+                "On your Mac, open BeamLink › Camera & Mic and click “Enable Mac Virtual Mic” once. “BeamLink Phone Mic” will then appear in Zoom, Meet, FaceTime, and Discord.",
+            "Phone Camera as a Mac Webcam" to
+                "On your Mac, click “Copy OBS URL”, add a Browser Source in OBS Studio (http://127.0.0.1:47470/), and click Start Virtual Camera — or use Pop-Out Clean Window.",
+            "Cam + Mic, Camera, or Mic Only" to
+                "Use the separate buttons for either direction. Because non-root Android 15 blocks replacing the system camera inside WhatsApp or Meet, BeamLink registers “BeamLink Mac Camera” in Android's camera picker."
+        )
+    }
+    val (title, body) = steps[step]
+
+    Dialog(onDismissRequest = onSkip) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.card)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Camera & Mic Tour", color = c.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("${step + 1} of ${steps.size}", color = c.secondaryLabel, fontSize = 12.sp)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, color = c.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(body, color = c.secondaryLabel, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                steps.indices.forEach { idx ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (idx == step) c.blue else c.secondaryFill)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (step > 0) "Back" else "Skip",
+                    color = c.secondaryLabel,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { if (step > 0) step-- else onSkip() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(c.blue)
+                        .clickable { if (step < steps.lastIndex) step++ else onDismiss() }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = if (step < steps.lastIndex) "Next" else "Get Started",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 }
