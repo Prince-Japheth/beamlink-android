@@ -8,6 +8,7 @@ import com.beamlink.androidcore.network.NetworkObserver
 import com.beamlink.androidcore.security.KeystoreSecretStore
 import com.beamlink.androidcore.security.SyncPreferences
 import com.beamlink.androidcore.storage.MediaStorageHelper
+import com.beamlink.mobile.media.CameraMicManager
 import com.beamlink.mobile.screenshare.ScreenShareManager
 import com.beamlink.protocol.config.SupabaseConfig
 import com.beamlink.protocol.crypto.KeyDerivation
@@ -68,6 +69,26 @@ class AppGraph(val app: Application) {
             engine.sendScreenShareStop(stopPayload)
         }
         _lastStatusMessage.value = "Screen share stopped."
+    }
+
+    val cameraMic: CameraMicManager by lazy {
+        CameraMicManager(
+            context = app,
+            onOfferCreated = { offer -> engine.sendMediaOffer(offer) },
+            onAnswerCreated = { answer -> engine.sendMediaAnswer(answer) },
+            onIceCandidate = { ice -> engine.sendMediaIce(ice) },
+            onSessionStopped = { reason ->
+                _lastStatusMessage.value = reason ?: "Camera/Mic stopped."
+            }
+        )
+    }
+
+    fun stopCameraMic() {
+        val stopPayload = cameraMic.stop()
+        if (stopPayload != null) {
+            engine.sendMediaStreamStop(stopPayload)
+        }
+        _lastStatusMessage.value = "Camera/Mic stopped."
     }
 
     val networkObserver = NetworkObserver(app) {
