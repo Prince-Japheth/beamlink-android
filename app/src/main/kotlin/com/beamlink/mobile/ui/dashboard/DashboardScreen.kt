@@ -39,9 +39,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1273,93 +1275,158 @@ private fun requestAddQuickSettingsTile(context: Context) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CameraMicTourDialog(
     onDismiss: () -> Unit,
     onSkip: () -> Unit
 ) {
     val c = AppleTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var step by remember { mutableStateOf(0) }
-    val steps = remember {
+    data class TourStep(val iconRes: Int, val tint: Color, val title: String, val body: String, val caption: String)
+    val steps = remember(c) {
         listOf(
-            "Phone Mic as a Real Mac Mic" to
-                "On your Mac, open BeamLink › Camera & Mic and click “Enable Mac Virtual Mic” once. “BeamLink Phone Mic” will then appear in Zoom, Meet, FaceTime, and Discord.",
-            "Phone Camera as a Mac Webcam" to
-                "On your Mac, click “Copy OBS URL”, add a Browser Source in OBS Studio (http://127.0.0.1:47470/), and click Start Virtual Camera — or use Pop-Out Clean Window.",
-            "Cam + Mic, Camera, or Mic Only" to
-                "Use the separate buttons for either direction. Because non-root Android 15 blocks replacing the system camera inside WhatsApp or Meet, BeamLink registers “BeamLink Mac Camera” in Android's camera picker."
+            TourStep(
+                iconRes = R.drawable.ic_sax_settings,
+                tint = c.blue,
+                title = "Phone Mic as a Real Mac Mic",
+                body = "On your Mac, open BeamLink › Pairing & Settings › Camera & Mic and click “Enable Mac Virtual Mic” once. “BeamLink Phone Mic” will appear in Zoom, Google Meet, FaceTime, and Discord.",
+                caption = "Step 1 • One-time Mac setup"
+            ),
+            TourStep(
+                iconRes = R.drawable.ic_sax_monitor,
+                tint = c.indigo,
+                title = "Phone Camera as a Mac Webcam",
+                body = "On your Mac, open Pairing & Settings › Camera & Mic, click “Copy OBS URL”, add a Browser Source in OBS Studio (http://127.0.0.1:47470/), then press Start Virtual Camera — or use Pop-Out Clean Window.",
+                caption = "Step 2 • Live video feed"
+            ),
+            TourStep(
+                iconRes = R.drawable.ic_sax_element_plus,
+                tint = c.green,
+                title = "Cam + Mic, Camera, or Mic Only",
+                body = "Use the separate mode buttons in either direction. Because non-root Android 15 blocks replacing the system camera inside WhatsApp or Meet, BeamLink registers “BeamLink Mac Camera” in Android's camera picker.",
+                caption = "Step 3 • Flexible modes"
+            )
         )
     }
-    val (title, body) = steps[step]
+    val current = steps[step]
 
-    Dialog(onDismissRequest = onSkip) {
+    ModalBottomSheet(
+        onDismissRequest = onSkip,
+        sheetState = sheetState,
+        containerColor = c.card,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(c.secondaryFill)
+            )
+        },
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(c.card)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 24.dp)
+                .padding(top = 8.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(current.tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                Text("Camera & Mic Tour", color = c.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("${step + 1} of ${steps.size}", color = c.secondaryLabel, fontSize = 12.sp)
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(id = current.iconRes),
+                    contentDescription = null,
+                    tint = current.tint,
+                    modifier = Modifier.size(30.dp)
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, color = c.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(body, color = c.secondaryLabel, fontSize = 13.sp, lineHeight = 19.sp)
-            }
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = current.caption,
+                color = current.tint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = current.title,
+                color = c.label,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = current.body,
+                color = c.secondaryLabel,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 steps.indices.forEach { idx ->
+                    val isActive = idx == step
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(7.dp)
+                            .height(6.dp)
+                            .size(width = if (isActive) 22.dp else 6.dp, height = 6.dp)
                             .clip(CircleShape)
-                            .background(if (idx == step) c.blue else c.secondaryFill)
+                            .background(if (isActive) c.blue else c.secondaryFill)
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.blue)
+                    .clickable { if (step < steps.lastIndex) step++ else onDismiss() },
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (step > 0) "Back" else "Skip",
-                    color = c.secondaryLabel,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { if (step > 0) step-- else onSkip() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                    text = if (step < steps.lastIndex) "Continue" else "Get Started",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(c.blue)
-                        .clickable { if (step < steps.lastIndex) step++ else onDismiss() }
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                ) {
-                    Text(
-                        text = if (step < steps.lastIndex) "Next" else "Get Started",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = if (step > 0) "Back" else "Not now",
+                color = c.secondaryLabel,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { if (step > 0) step-- else onSkip() }
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            )
         }
     }
 }
