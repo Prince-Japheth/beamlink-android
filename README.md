@@ -26,6 +26,7 @@ BeamLink consists of two companion repositories that work together:
 - **Two-Way HD WebRTC Screen Share & Remote Control** —
   - **View Mac Screen:** Full-screen immersive landscape viewer with exact aspect-fit tap, long-press (right-click), drag, special keys & text input bar, and a quick gesture ghost tour.
   - **Share Screen to Mac:** Streams video + internal device audio (`AudioPlaybackCapture`, silence-gated) via hardware **H.264** SDP tuning (`b=AS:` + `x-google-*-bitrate`) with opt-in Accessibility remote touch/swipe/nav control.
+- **Two-Way Camera & Mic + Camera Picker** — Stream your phone's **Cam + Mic**, **Camera**, or **Mic** (Back/Front) to your Mac — feeding **`BeamLink Phone Mic`** (system-wide macOS mic) and OBS/pop-out webcam output — or stream your Mac's camera/mic live to Android. Includes a built-in first-time walkthrough and registers **BeamLink Mac Camera** (`ACTION_IMAGE_CAPTURE`) in Android's system camera picker.
 - **Continuous Device Ping** — Rings your phone or Mac continuously until dismissed from the notification action or in-app controls.
 - **Clean Flat UI & Seasonal Icons** — Apple-HIG-inspired flat Jetpack Compose interface (zero gradients or glows), customizable SAF **Downloads Folder**, and automatic Christian-season launcher icons.
 - **Modern Android 15 Compliance** — `remoteMessaging` foreground service (no 6-hour `dataSync` timeout), `PendingIntent`-based `TileService`, `AndroidKeyStore`-wrapped secret storage, `networkSecurityConfig` blocking cleartext traffic, and `allowBackup="false"`.
@@ -109,6 +110,10 @@ adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
   - Tap **View Mac Screen** to stream your Mac desktop in landscape with touch (tap = click, hold = right-click, drag) and a **Keys** typing bar.
   - Tap **Share Screen to Mac** to stream your phone screen + internal audio to your Mac.
   - For restrictive NATs/cellular networks where direct P2P cannot connect, add an optional **TURN server** under **Settings**.
+- **Camera & Mic (First-Time Tour Built In):**
+  - On the Dashboard under **Camera & Mic**, choose **Back/Front** and tap **Cam + Mic**, **Camera**, or **Mic** for either **Use Phone on Mac** or **Use Mac on Phone**. A 3-step quick tour appears on first use (replay anytime with **Guide**).
+  - **Android Camera Picker:** Any app that launches Android's system camera chooser (`ACTION_IMAGE_CAPTURE`) can pick **BeamLink Mac Camera** to snap a photo from your Mac's webcam.
+  - *Note:* Non-root Android 15 does not allow apps to replace the system Camera2/microphone device inside WhatsApp or Google Meet, so live Mac → Phone streams play inside BeamLink.
 - **Ping Mac:** Tap **Ping Mac** on the Dashboard to ring your Mac continuously until stopped.
 - **Custom Downloads Folder:** Open **Settings → Storage → Downloads Folder** to pick any folder for received files (or **Reset to Default**).
 
