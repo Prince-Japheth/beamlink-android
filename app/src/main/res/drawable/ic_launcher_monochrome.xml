@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Single-color version of ic_launcher_foreground. The system tints it for themed icons
+         and may show it in notifications, so it must be the app mark, not an action icon.
+         The facing edges are left open because a tinted icon can't mask behind the arrows. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.80"
+        android:scaleY="0.80">
+
+        <!-- Laptop -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.6"
+            android:strokeLineJoin="round"
+            android:pathData="M55,40.2c0,-1.77 -1.43,-3.2 -3.2,-3.2H26.2c-1.77,0 -3.2,1.43 -3.2,3.2v18.6c0,1.77 1.43,3.2 3.2,3.2h25.6c1.77,0 3.2,-1.43 3.2,-3.2" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M18.75,65h40.5c1.24,0 2.25,1.01 2.25,2.25s-1.01,2.25 -2.25,2.25h-40.5c-1.24,0 -2.25,-1.01 -2.25,-2.25S17.51,65 18.75,65z" />
+
+        <!-- Phone -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.6"
+            android:strokeLineJoin="round"
+            android:pathData="M69,39v-3.8c0,-2.32 1.88,-4.2 4.2,-4.2h13.6c2.32,0 4.2,1.88 4.2,4.2v31.1c0,2.32 -1.88,4.2 -4.2,4.2H73.2c-2.32,0 -4.2,-1.88 -4.2,-4.2V60" />
+
+        <!-- Arrows -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M42,45L66,45M62,41L66,45L62,49" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M68,54L44,54M48,50L44,54L48,58" />
+    </group>
+</vector>
