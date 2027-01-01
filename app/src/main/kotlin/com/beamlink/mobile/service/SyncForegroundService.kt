@@ -97,6 +97,8 @@ class SyncForegroundService : Service() {
                 val forceNotify = intent.getBooleanExtra(EXTRA_FORCE_NOTIFY, true)
                 if (!text.isNullOrEmpty()) {
                     graph.scope.launch {
+                        // Background auto-sync stays quiet; only things the user asked for report back.
+                        if (forceNotify && !graph.ensureMacReachable()) return@launch
                         val ok = graph.engine.sendClipboardText(text, forceNotify = forceNotify)
                         graph.setStatusMessage(if (ok) "Sent text to Mac clipboard." else "Mac offline or send failed.")
                     }
@@ -113,6 +115,10 @@ class SyncForegroundService : Service() {
                     val file = File(path)
                     if (file.isFile) {
                         graph.scope.launch {
+                            if (!graph.ensureMacReachable()) {
+                                file.delete()
+                                return@launch
+                            }
                             runCatching {
                                 graph.engine.sendFile(
                                     file = file,
@@ -131,6 +137,7 @@ class SyncForegroundService : Service() {
             }
             ACTION_PING -> {
                 graph.scope.launch {
+                    if (!graph.ensureMacReachable()) return@launch
                     val ok = graph.engine.sendPing()
                     graph.setStatusMessage(if (ok) "Ping sent!" else "Not connected.")
                 }

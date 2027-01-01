@@ -117,6 +117,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 notificationsGranted = isNotificationsGranted(context)
                 batteryUnrestricted = isBatteryUnrestricted(context)
                 fileAccessGranted = isAllFilesAccessGranted(context)
+                graph.refreshMacStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -155,23 +156,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                 if (voiceElapsedSeconds >= 30) {
                     isVoiceRecording = false
                     val recorded = VoiceTalkManager.stopRecording()
-                    if (recorded != null) {
-                        graph.scope.launch(Dispatchers.IO) {
-                            runCatching {
-                                graph.engine.sendFile(
-                                    file = recorded,
-                                    kind = TransferKind.VOICE_NOTE,
-                                    fileName = "voice.m4a",
-                                    mimeType = "audio/mp4",
-                                    putInClipboard = false,
-                                    deleteWhenFinished = true
-                                )
-                            }.onFailure {
-                                recorded.delete()
-                                graph.setStatusMessage("Voice send failed: ${it.message}")
-                            }
-                        }
-                    }
+                    if (recorded != null) graph.sendVoiceNote(recorded)
                     break
                 }
             }
@@ -218,6 +203,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             graph.scope.launch(Dispatchers.IO) {
+                if (!graph.ensureMacReachable()) return@launch
                 for (uri in uris) {
                     val staged = graph.storage.stageUri(uri) ?: continue
                     val kind = if (staged.mimeType.startsWith("image/")) {
@@ -488,7 +474,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                         iconRes = R.drawable.ic_sax_document_upload,
                         badgeColor = c.green,
                         modifier = Modifier.weight(1f),
-                        onClick = { filePicker.launch(arrayOf("*/*")) }
+                        onClick = { graph.withMac { runCatching { filePicker.launch(arrayOf("*/*")) } } }
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -523,6 +509,10 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         return@detectTapGestures
                                     }
+                                    if (graph.engine.peers.value.isEmpty()) {
+                                        graph.withMac { graph.setStatusMessage("Mac connected. Hold to talk.") }
+                                        return@detectTapGestures
+                                    }
                                     if (!VoiceTalkManager.startRecording(context)) {
                                         Toast.makeText(context, "Couldn't start microphone.", Toast.LENGTH_SHORT).show()
                                         return@detectTapGestures
@@ -533,22 +523,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                                         isVoiceRecording = false
                                         val recorded = VoiceTalkManager.stopRecording()
                                         if (recorded != null) {
-                                            graph.setStatusMessage("Sending voice message…")
-                                            graph.scope.launch(Dispatchers.IO) {
-                                                runCatching {
-                                                    graph.engine.sendFile(
-                                                        file = recorded,
-                                                        kind = TransferKind.VOICE_NOTE,
-                                                        fileName = "voice.m4a",
-                                                        mimeType = "audio/mp4",
-                                                        putInClipboard = false,
-                                                        deleteWhenFinished = true
-                                                    )
-                                                }.onFailure {
-                                                    recorded.delete()
-                                                    graph.setStatusMessage("Voice send failed: ${it.message}")
-                                                }
-                                            }
+                                            graph.sendVoiceNote(recorded)
                                         } else {
                                             graph.setStatusMessage("Hold longer to send a voice message.")
                                         }
@@ -606,20 +581,24 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
             var pendingTourAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val startPhoneStream: (String) -> Unit = { mode ->
-                val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
-                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
-                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
-                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, phoneFacing)
+                graph.withMac {
+                    val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                        putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, true)
+                        putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
+                        putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_FACING, phoneFacing)
+                    }
+                    context.startActivity(intent)
                 }
-                context.startActivity(intent)
             }
             val startMacStream: (String) -> Unit = { mode ->
-                graph.engine.sendMediaStreamRequest(mode = mode, facing = "front")
-                val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
-                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
-                    putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
+                graph.withMac {
+                    graph.engine.sendMediaStreamRequest(mode = mode, facing = "front")
+                    val intent = Intent(context, com.beamlink.mobile.media.CameraMicActivity::class.java).apply {
+                        putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_AUTO_START, false)
+                        putExtra(com.beamlink.mobile.media.CameraMicActivity.EXTRA_MODE, mode)
+                    }
+                    context.startActivity(intent)
                 }
-                context.startActivity(intent)
             }
             val runWithTour: (String, () -> Unit) -> Unit = { mode, action ->
                 val seenKey = "camera_mic_tour_seen_$mode"
@@ -797,9 +776,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                             leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.blue) },
                             trailing = { AppleChevron() },
                             onClick = {
-                                if (peers.isEmpty()) {
-                                    Toast.makeText(context, "Connect your Mac first.", Toast.LENGTH_SHORT).show()
-                                } else {
+                                graph.withMac {
                                     graph.engine.sendScreenShareRequest()
                                     graph.setStatusMessage("Requesting Mac screen...")
                                 }
@@ -812,13 +789,11 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                             leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
                             trailing = { AppleChevron() },
                             onClick = {
-                                if (peers.isEmpty()) {
-                                    Toast.makeText(context, "Connect your Mac first to share screen.", Toast.LENGTH_SHORT).show()
-                                } else {
+                                graph.withMac {
                                     val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                                         as? MediaProjectionManager
                                     if (mgr != null) {
-                                        mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
+                                        runCatching { mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent()) }
                                     }
                                 }
                             }
@@ -832,9 +807,11 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     leading = { AppleIconBadge(R.drawable.ic_sax_monitor, c.indigo) },
                     trailing = { AppleChevron() },
                     onClick = {
-                        context.startActivity(
-                            Intent(context, com.beamlink.mobile.remote.RemoteControlActivity::class.java)
-                        )
+                        graph.withMac {
+                            context.startActivity(
+                                Intent(context, com.beamlink.mobile.remote.RemoteControlActivity::class.java)
+                            )
+                        }
                     }
                 )
                 AppleListDivider(startIndent = 57.dp)
@@ -863,9 +840,7 @@ fun DashboardScreen(graph: AppGraph, onOpenPairing: () -> Unit) {
                     leading = { AppleIconBadge(R.drawable.ic_sax_clipboard_export, c.blue) },
                     trailing = { AppleChevron() },
                     onClick = {
-                        if (peers.isEmpty()) {
-                            Toast.makeText(context, "Connect your Mac first.", Toast.LENGTH_SHORT).show()
-                        } else {
+                        graph.withMac {
                             val ok = graph.engine.sendClipboardRequest()
                             val msg = if (ok) "Requesting Mac clipboard..." else "Not connected."
                             graph.setStatusMessage(msg)

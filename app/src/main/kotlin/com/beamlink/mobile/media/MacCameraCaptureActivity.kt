@@ -72,7 +72,9 @@ class MacCameraCaptureActivity : ComponentActivity() {
                 var capturing by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
-                    graph.engine.sendMediaStreamRequest(mode = "camera", facing = "front")
+                    graph.withMac(onOffline = { finish() }) {
+                        graph.engine.sendMediaStreamRequest(mode = "camera", facing = "front")
+                    }
                 }
 
                 val renderer = remember {

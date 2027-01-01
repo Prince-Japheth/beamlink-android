@@ -53,6 +53,7 @@ import com.beamlink.realtime.transfer.ChunkStreamReceiver
 import com.beamlink.realtime.transfer.ChunkStreamSender
 import com.beamlink.realtime.transfer.CompletedIncomingTransfer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -66,6 +67,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import java.util.UUID
@@ -117,10 +119,11 @@ class SyncEngine(
     private val stagingDirectory: File,
     private val incomingDirectory: File,
     private val maxTransferBytes: Long = ProtocolConstants.DEFAULT_MAX_TRANSFER_BYTES,
-    private val onDiagnostic: (String) -> Unit = {}
+    private val onDiagnostic: (String) -> Unit = {},
+    preferredLanPort: Int = LocalLanTransport.DEFAULT_TCP_PORT
 ) {
     private val client = SupabaseRealtimeClient(scope, onLog = onDiagnostic)
-    private val localLan = LocalLanTransport(scope, deviceId)
+    private val localLan = LocalLanTransport(scope, deviceId, preferredLanPort)
     private val replayGuard = ReplayGuard()
     private val sender = ChunkStreamSender()
     private val receiver = ChunkStreamReceiver(stagingDirectory)
@@ -139,6 +142,9 @@ class SyncEngine(
     @Volatile private var isCloudJoined = false
     @Volatile private var isLanConnected = false
     @Volatile private var lastCloudState = ConnectionState.UNCONFIGURED
+    @Volatile private var lastHeardFromPeerAt = 0L
+    private val onlinePeerIds = ConcurrentHashMap.newKeySet<String>()
+    private val helloWaiters = ConcurrentHashMap.newKeySet<CompletableDeferred<Unit>>()
     private var collectorJob: Job? = null
     private var lanCollectorJob: Job? = null
     private var watchdogJob: Job? = null
@@ -157,7 +163,7 @@ class SyncEngine(
         derivedKeys = keys
         replayGuard.reset()
         peersMap.clear()
-        _peers.value = emptyList()
+        markPeersOffline()
         isCloudJoined = false
         lastCloudState = ConnectionState.CONNECTING
         updateEffectiveConnectionState()
@@ -199,9 +205,79 @@ class SyncEngine(
         client.stop()
         derivedKeys = null
         peersMap.clear()
-        _peers.value = emptyList()
+        markPeersOffline()
         _connectionState.value = ConnectionState.UNPAIRED
     }
+
+    // region Peer reachability
+
+    /** Internal: lets tests connect a simulated Mac. */
+    internal val lanPort: Int get() = localLan.listeningPort
+
+    val isLanAvailable: Boolean get() = localLan.isConnected
+
+    fun heardFromPeer(withinMs: Long): Boolean =
+        System.nanoTime() / 1_000_000 - lastHeardFromPeerAt < withinMs && lastHeardFromPeerAt != 0L
+
+    /**
+     * Finds out whether the other device is really there by asking it to answer a `hello`.
+     * An open socket or relay channel only proves this side is connected. Clears [peers]
+     * when nothing answers.
+     */
+    suspend fun checkPeerReachable(maxAgeMs: Long = 5_000, timeoutMs: Long = 3_000): Boolean {
+        if (heardFromPeer(maxAgeMs)) return true
+        if (localLan.isConnected) {
+            if (probePeer(timeoutMs, localOnly = true)) return true
+            localLan.dropConnection()
+        }
+        if (probePeer(timeoutMs, cloudOnly = true)) return true
+        // Something else may have arrived while the last probe was timing out.
+        if (heardFromPeer(timeoutMs)) return true
+        markPeersOffline()
+        return false
+    }
+
+    private suspend fun probePeer(
+        timeoutMs: Long,
+        localOnly: Boolean = false,
+        cloudOnly: Boolean = false
+    ): Boolean {
+        val waiter = CompletableDeferred<Unit>()
+        helloWaiters.add(waiter)
+        try {
+            val hello = ControlMessage.Hello(
+                HelloPayload(deviceName = deviceName, platform = "android", replyExpected = true)
+            )
+            if (!sendControl(hello, localOnly = localOnly, cloudOnly = cloudOnly)) return false
+            return withTimeoutOrNull(timeoutMs) { waiter.await() } != null
+        } finally {
+            helloWaiters.remove(waiter)
+        }
+    }
+
+    /** Re-checks a known peer after a link change; the answer arrives via the event collectors. */
+    private fun verifyPeersAfterLinkChange() {
+        lastHeardFromPeerAt = 0L
+        if (onlinePeerIds.isEmpty()) return
+        scope.launch { checkPeerReachable() }
+    }
+
+    private fun notePeerActivity(senderId: String) {
+        lastHeardFromPeerAt = System.nanoTime() / 1_000_000
+        if (peersMap.containsKey(senderId) && onlinePeerIds.add(senderId)) publishPeers()
+    }
+
+    private fun markPeersOffline() {
+        lastHeardFromPeerAt = 0L
+        onlinePeerIds.clear()
+        publishPeers()
+    }
+
+    private fun publishPeers() {
+        _peers.value = peersMap.values.filter { it.id in onlinePeerIds }
+    }
+
+    // endregion
 
     fun reconnectIfNeeded() {
         client.forceReconnectNow()
@@ -370,13 +446,17 @@ class SyncEngine(
         sendControl(ControlMessage.TransferCancel(TransferCancelPayload(transferId = id, reason = "Cancelled by user")))
     }
 
-    private fun sendControl(message: ControlMessage, localOnly: Boolean = false): Boolean {
+    private fun sendControl(
+        message: ControlMessage,
+        localOnly: Boolean = false,
+        cloudOnly: Boolean = false
+    ): Boolean {
         val keys = derivedKeys ?: return false
         val plaintext = message.encodeToString().toByteArray(Charsets.UTF_8)
         val envelope = EnvelopeCipher.sealEnvelope(plaintext, keys, senderId = deviceId)
         val json = WireJson.encodeToJsonElement(envelope)
         // Prefer direct E2EE local LAN whenever available (sub-2ms, immune to half-open cloud sockets).
-        if (localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) {
+        if (!cloudOnly && localLan.send(ProtocolConstants.EVENT_MESSAGE, json.toString())) {
             onDiagnostic("tx LAN msg")
             return true
         }
@@ -422,6 +502,7 @@ class SyncEngine(
                 isLanConnected = localLan.isConnected
                 updateEffectiveConnectionState()
                 onDiagnostic("local LAN disconnected: ${event.remoteId}")
+                verifyPeersAfterLinkChange()
             }
             is LocalLanEvent.Frame -> {
                 when (event.event) {
@@ -456,6 +537,7 @@ class SyncEngine(
                 isCloudJoined = false
                 lastCloudState = ConnectionState.RECONNECTING
                 updateEffectiveConnectionState()
+                verifyPeersAfterLinkChange()
             }
             is RealtimeEvent.Error -> _events.tryEmit(SyncEvent.StatusError(event.message))
             is RealtimeEvent.PresenceChanged -> {
@@ -490,6 +572,7 @@ class SyncEngine(
 
         val plaintext = runCatching { EnvelopeCipher.openEnvelope(envelope, keys) }.getOrNull() ?: return
         val message = runCatching { ControlMessage.decodeFromString(plaintext.toString(Charsets.UTF_8)) }.getOrNull() ?: return
+        notePeerActivity(envelope.sid)
         val senderName = peersMap[envelope.sid]?.name ?: "Mac"
 
         when (message) {
@@ -502,7 +585,9 @@ class SyncEngine(
                     appVersion = p.appVersion,
                     capabilities = p.capabilities
                 )
-                _peers.value = peersMap.values.toList()
+                onlinePeerIds.add(envelope.sid)
+                publishPeers()
+                helloWaiters.forEach { it.complete(Unit) }
                 if (p.replyExpected) {
                     sendControl(
                         ControlMessage.Hello(

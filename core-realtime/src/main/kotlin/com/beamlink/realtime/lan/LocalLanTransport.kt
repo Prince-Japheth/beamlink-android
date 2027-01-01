@@ -39,7 +39,8 @@ sealed interface LocalLanEvent {
  */
 class LocalLanTransport(
     private val scope: CoroutineScope,
-    private val deviceId: String
+    private val deviceId: String,
+    private val preferredPort: Int = DEFAULT_TCP_PORT
 ) {
     @Serializable
     private data class Beacon(val v: Int, val t: String, val sid: String, val port: Int)
@@ -72,6 +73,16 @@ class LocalLanTransport(
 
     val isConnected: Boolean
         get() = activeSocket?.let { !it.isClosed && it.isConnected } == true
+
+    internal val listeningPort: Int get() = tcpPort
+
+    /**
+     * Hangs up a link whose peer stopped answering (e.g. it left the Wi-Fi without closing
+     * the socket) so traffic can fall back to the relay.
+     */
+    internal fun dropConnection() {
+        activeSocket?.let { closeClient(it) }
+    }
 
     fun start(channelTopic: String) {
         synchronized(lock) {
@@ -140,7 +151,7 @@ class LocalLanTransport(
         val server = runCatching {
             ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress(DEFAULT_TCP_PORT))
+                bind(InetSocketAddress(preferredPort))
             }
         }.getOrElse {
             runCatching {

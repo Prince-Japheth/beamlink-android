@@ -63,7 +63,7 @@ class RemoteControlActivity : ComponentActivity() {
         setContent {
             BeamLinkTheme {
                 RemoteControlContent(
-                    onSend = { event -> graph.engine.sendRemoteControl(event) },
+                    onSend = { event -> graph.sendRemoteControl(event) },
                     onClose = { finish() }
                 )
             }

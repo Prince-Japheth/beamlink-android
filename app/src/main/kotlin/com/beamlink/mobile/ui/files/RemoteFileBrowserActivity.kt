@@ -117,10 +117,11 @@ private fun RemoteFileBrowserScreen(
         errorMsg = null
         currentPath = path
         searchQuery = ""
-        val sent = graph.engine.sendFileListRequest(path)
-        if (!sent) {
+        graph.withMac(onOffline = {
             isLoading = false
-            errorMsg = "Mac is offline or not connected."
+            errorMsg = graph.macOfflineMessage
+        }) {
+            graph.engine.sendFileListRequest(path)
         }
     }
 
@@ -289,17 +290,18 @@ private fun RemoteFileBrowserScreen(
                     folderName = folderName,
                     isDenied = !isPrompt,
                     onRetry = {
-                        Toast.makeText(
-                            context,
-                            "Opening permission settings on your Mac...",
-                            Toast.LENGTH_SHORT
-                        ).show()
                         isLoading = true
                         errorMsg = null
-                        val sent = graph.engine.sendFileListRequest("__REQUEST_PERM__:$currentPath")
-                        if (!sent) {
+                        graph.withMac(onOffline = {
                             isLoading = false
-                            errorMsg = "Mac is offline or not connected."
+                            errorMsg = graph.macOfflineMessage
+                        }) {
+                            Toast.makeText(
+                                context,
+                                "Opening permission settings on your Mac...",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            graph.engine.sendFileListRequest("__REQUEST_PERM__:$currentPath")
                         }
                     }
                 )
@@ -360,12 +362,14 @@ private fun RemoteFileBrowserScreen(
                                 if (entry.isDir) {
                                     requestFolder(entry.path)
                                 } else {
-                                    val ok = graph.engine.sendFileDownloadRequest(entry.path)
-                                    Toast.makeText(
-                                        context,
-                                        if (ok) "Downloading ${entry.name}..." else "Mac offline.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    graph.withMac {
+                                        graph.engine.sendFileDownloadRequest(entry.path)
+                                        Toast.makeText(
+                                            context,
+                                            "Downloading ${entry.name}...",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             }
                             .padding(12.dp),
@@ -412,12 +416,14 @@ private fun RemoteFileBrowserScreen(
                                 if (entry.isDir) {
                                     requestFolder(entry.path)
                                 } else {
-                                    val ok = graph.engine.sendFileDownloadRequest(entry.path)
-                                    Toast.makeText(
-                                        context,
-                                        if (ok) "Downloading ${entry.name}..." else "Mac offline.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    graph.withMac {
+                                        graph.engine.sendFileDownloadRequest(entry.path)
+                                        Toast.makeText(
+                                            context,
+                                            "Downloading ${entry.name}...",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),

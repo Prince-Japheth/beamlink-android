@@ -2,6 +2,8 @@ package com.beamlink.mobile
 
 import android.app.Application
 import android.os.Build
+import android.os.SystemClock
+import android.widget.Toast
 import com.beamlink.androidcore.clipboard.ClipboardReader
 import com.beamlink.androidcore.clipboard.ClipboardWriter
 import com.beamlink.androidcore.network.NetworkObserver
@@ -13,6 +15,9 @@ import com.beamlink.mobile.screenshare.ScreenShareManager
 import com.beamlink.protocol.config.SupabaseConfig
 import com.beamlink.protocol.crypto.KeyDerivation
 import com.beamlink.protocol.crypto.PairingCode
+import com.beamlink.protocol.model.ConnectionState
+import com.beamlink.protocol.model.RemoteControlEvent
+import com.beamlink.protocol.model.TransferKind
 import com.beamlink.protocol.model.TransferRecord
 import com.beamlink.realtime.engine.SyncEngine
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +26,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class BeamLinkApplication : Application() {
     lateinit var appGraph: AppGraph
@@ -193,6 +201,93 @@ class AppGraph(val app: Application) {
 
     fun setStatusMessage(msg: String?) {
         _lastStatusMessage.value = msg
+    }
+
+    @Volatile private var lastOfflineAlertAt = 0L
+    @Volatile private var lastRemoteCheckAt = 0L
+
+    val macOfflineMessage: String
+        get() = when (engine.connectionState.value) {
+            ConnectionState.UNCONFIGURED, ConnectionState.UNPAIRED ->
+                "No Mac is paired. Open Pairing to connect one."
+            ConnectionState.CONNECTED, ConnectionState.LOCAL ->
+                "Your Mac is offline. Open BeamLink on it, then connect it to the internet or to the same Wi-Fi as this phone."
+            else ->
+                "This phone isn't connected. Check its internet, or join the same Wi-Fi as your Mac."
+        }
+
+    suspend fun reportMacOffline() {
+        val message = macOfflineMessage
+        setStatusMessage(message)
+        // Limited so a multi-file share or a burst of remote taps doesn't stack toasts.
+        val now = SystemClock.elapsedRealtime()
+        if (lastOfflineAlertAt != 0L && now - lastOfflineAlertAt < 5_000) return
+        lastOfflineAlertAt = now
+        withContext(Dispatchers.Main) { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
+    }
+
+    /** True if the Mac actually answers; otherwise tells the user why nothing will happen. */
+    suspend fun ensureMacReachable(): Boolean {
+        if (engine.heardFromPeer(withinMs = 5_000)) return true
+        setStatusMessage(CHECKING_MAC_MESSAGE)
+        if (!engine.checkPeerReachable()) {
+            reportMacOffline()
+            return false
+        }
+        if (_lastStatusMessage.value == CHECKING_MAC_MESSAGE) setStatusMessage(null)
+        return true
+    }
+
+    /** Runs [action] on the main thread only if the Mac is reachable. */
+    fun withMac(onOffline: () -> Unit = {}, action: () -> Unit) {
+        scope.launch {
+            val reachable = ensureMacReachable()
+            withContext(Dispatchers.Main) { if (reachable) action() else onOffline() }
+        }
+    }
+
+    fun refreshMacStatus() {
+        scope.launch { engine.checkPeerReachable() }
+    }
+
+    fun sendVoiceNote(recorded: File) {
+        scope.launch {
+            if (!ensureMacReachable()) {
+                recorded.delete()
+                return@launch
+            }
+            setStatusMessage("Sending voice message…")
+            runCatching {
+                engine.sendFile(
+                    file = recorded,
+                    kind = TransferKind.VOICE_NOTE,
+                    fileName = "voice.m4a",
+                    mimeType = "audio/mp4",
+                    putInClipboard = false,
+                    deleteWhenFinished = true
+                )
+            }.onFailure {
+                recorded.delete()
+                setStatusMessage("Voice send failed: ${it.message}")
+            }
+        }
+    }
+
+    /** Pointer moves are too frequent to wait on, so reachability is checked alongside them. */
+    fun sendRemoteControl(event: RemoteControlEvent) {
+        if (engine.peers.value.isEmpty()) {
+            scope.launch { reportMacOffline() }
+            return
+        }
+        engine.sendRemoteControl(event)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRemoteCheckAt < 5_000) return
+        lastRemoteCheckAt = now
+        scope.launch { if (!engine.checkPeerReachable()) reportMacOffline() }
+    }
+
+    private companion object {
+        const val CHECKING_MAC_MESSAGE = "Checking that your Mac is online..."
     }
 
     fun upsertActiveTransfer(record: TransferRecord) {

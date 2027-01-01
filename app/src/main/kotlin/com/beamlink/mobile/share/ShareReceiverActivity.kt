@@ -80,7 +80,7 @@ class ShareReceiverActivity : Activity() {
                     putExtra(SyncForegroundService.EXTRA_FORCE_NOTIFY, true)
                 }
             )
-            showToastAndFinish("Sent to Mac clipboard")
+            showToastAndFinish("Sending to Mac clipboard...")
         } else {
             showToastAndFinish("Nothing to share")
         }
