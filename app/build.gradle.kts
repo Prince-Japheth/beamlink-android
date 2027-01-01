@@ -49,6 +49,12 @@ android {
         }
     }
 
+    // Install for the main user only. By default adb installs for every user, which on
+    // Samsung phones also puts a clone in the Dual Messenger profile (user 95).
+    installation {
+        installOptions("--user", "0")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
