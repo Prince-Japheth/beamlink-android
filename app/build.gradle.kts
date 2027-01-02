@@ -98,5 +98,7 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
     implementation(libs.stream.webrtc.android)
+
+    testImplementation(libs.junit)
 }
 

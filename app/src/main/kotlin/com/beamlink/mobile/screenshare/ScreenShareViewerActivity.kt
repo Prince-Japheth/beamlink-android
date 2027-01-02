@@ -81,6 +81,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.beamlink.mobile.BeamLinkApplication
+import com.beamlink.mobile.remote.TravelScaler
 import com.beamlink.mobile.ui.theme.BeamLinkTheme
 import com.beamlink.protocol.model.RemoteControlEvent
 import kotlinx.coroutines.delay
@@ -139,6 +140,8 @@ class ScreenShareViewerActivity : ComponentActivity() {
                 var showGhostTour by remember { mutableStateOf(true) }
                 var panMode by remember { mutableStateOf(false) }
                 var dragMode by remember { mutableStateOf(false) }
+                var showTrackpad by remember { mutableStateOf(false) }
+                var trackpadPosition by remember { mutableStateOf<Offset?>(null) }
                 var textDraft by remember { mutableStateOf("") }
                 var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
                 var videoSize by remember { mutableStateOf(IntSize(16, 10)) }
@@ -600,6 +603,13 @@ class ScreenShareViewerActivity : ComponentActivity() {
                             }
                             ToolbarDivider()
                             ToolbarSegment(
+                                label = "Trackpad",
+                                tint = if (showTrackpad) Color(0xFF0A84FF) else Color.White
+                            ) {
+                                showTrackpad = !showTrackpad
+                            }
+                            ToolbarDivider()
+                            ToolbarSegment(
                                 label = "Keys",
                                 tint = if (showKeyboard) Color(0xFF0A84FF) else Color.White
                             ) {
@@ -726,6 +736,36 @@ class ScreenShareViewerActivity : ComponentActivity() {
                         )
                     }
 
+                    // Virtual trackpad (makes room while Keys is open, then comes back)
+                    if (showTrackpad && !showGhostTour && !(showKeyboard && showControls) &&
+                        viewSize.width > 1 && viewSize.height > 1
+                    ) {
+                        val density = LocalDensity.current
+                        val padWidth = with(density) { MacTrackpadSize.width.toPx() }
+                        val padHeight = with(density) { MacTrackpadSize.height.toPx() }
+                        val margin = with(density) { 12.dp.toPx() }
+                        // Starts beside the scroll wheel and the Mouse button, under the right thumb
+                        val besideControls = with(density) { 84.dp.toPx() }
+                        fun inside(p: Offset) = Offset(
+                            p.x.coerceIn(0f, max(0f, viewSize.width - padWidth)),
+                            p.y.coerceIn(0f, max(0f, viewSize.height - padHeight))
+                        )
+                        // Reads the live position: several moves can arrive before the next redraw.
+                        fun position() = inside(
+                            trackpadPosition ?: Offset(
+                                viewSize.width - padWidth - besideControls,
+                                viewSize.height - padHeight - margin
+                            )
+                        )
+                        MacTrackpad(
+                            onSend = { graph.screenShare.sendControlEvent(it) },
+                            onMove = { trackpadPosition = inside(position() + it) },
+                            modifier = Modifier.offset {
+                                position().let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
+                            }
+                        )
+                    }
+
                     // Floating draggable Pan / Mouse FAB (hidden while Keys is open)
                     if (!showGhostTour && !(showKeyboard && showControls) && viewSize.width > 1 && viewSize.height > 1) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -825,6 +865,7 @@ private fun MacScrollWheelStrip(
 ) {
     var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
     val latestOnScroll by rememberUpdatedState(onScrollDelta)
+    val scaler = remember { TravelScaler.forScroll() }
 
     Box(
         modifier = modifier
@@ -838,18 +879,20 @@ private fun MacScrollWheelStrip(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     var lastY = down.position.y
+                    var lastTime = down.uptimeMillis
+                    scaler.reset()
                     while (true) {
                         val event = awaitPointerEvent()
                         val active = event.changes.firstOrNull { it.pressed } ?: break
                         val deltaY = active.position.y - lastY
                         lastY = active.position.y
+                        val elapsed = active.uptimeMillis - lastTime
+                        lastTime = active.uptimeMillis
                         active.consume()
-                        if (abs(deltaY) >= 0.4f) {
-                            scrollOffsetPx = (scrollOffsetPx + deltaY) % 14f
-                            // Natural scroll direction: drag down scrolls up (+), drag up scrolls down (-)
-                            val dy = (deltaY * 1.4).toDouble().coerceIn(-24.0, 24.0)
-                            latestOnScroll(dy)
-                        }
+                        scrollOffsetPx = (scrollOffsetPx + deltaY) % 14f
+                        // Natural scroll direction: drag down scrolls up (+), drag up scrolls down (-)
+                        val points = scaler.step(0f, deltaY / density, elapsed).second
+                        if (points != 0) latestOnScroll(TravelScaler.scrollDelta(points))
                     }
                 }
             },

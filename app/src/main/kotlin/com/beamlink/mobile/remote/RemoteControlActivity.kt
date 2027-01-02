@@ -48,7 +48,6 @@ import com.beamlink.mobile.BeamLinkApplication
 import com.beamlink.mobile.ui.theme.AppleTheme
 import com.beamlink.mobile.ui.theme.BeamLinkTheme
 import com.beamlink.protocol.model.RemoteControlEvent
-import kotlin.math.abs
 
 /**
  * Dedicated flat Apple-HIG remote controller for Mac:
@@ -228,17 +227,22 @@ private fun RemoteControlContent(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
                             var lastY = down.position.y
+                            var lastTime = down.uptimeMillis
+                            val scaler = TravelScaler.forScroll()
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val active = event.changes.firstOrNull { it.pressed } ?: break
                                 val deltaY = active.position.y - lastY
                                 lastY = active.position.y
+                                val elapsed = active.uptimeMillis - lastTime
+                                lastTime = active.uptimeMillis
                                 active.consume()
-                                if (abs(deltaY) >= 0.5f) {
+                                val points = scaler.step(0f, deltaY / density, elapsed).second
+                                if (points != 0) {
                                     latestSend(
                                         RemoteControlEvent(
                                             kind = "scroll",
-                                            dy = (deltaY * 1.5).toDouble().coerceIn(-24.0, 24.0)
+                                            dy = TravelScaler.scrollDelta(points)
                                         )
                                     )
                                 }
