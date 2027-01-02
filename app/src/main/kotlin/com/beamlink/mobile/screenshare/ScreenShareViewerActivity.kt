@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -45,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -183,22 +187,44 @@ class ScreenShareViewerActivity : ComponentActivity() {
                     }
                 }
 
+                // Keys and the phone keyboard open and close as one.
+                val imeVisible by rememberUpdatedState(WindowInsets.ime.getBottom(LocalDensity.current) > 0)
+                val hasHardwareKeyboard = config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+                var keyboardRequest by remember { mutableIntStateOf(0) }
+                var keyboardWasUp by remember { mutableStateOf(false) }
+
+                fun openKeyboard() {
+                    showControls = true
+                    showKeyboard = true
+                    keyboardWasUp = false
+                    keyboardRequest++
+                }
+
                 // Auto-open keyboard when Mac reports a focused text field/textarea after a tap
                 LaunchedEffect(Unit) {
-                    graph.screenShare.imeShowRequests.collect {
-                        showControls = true
-                        showKeyboard = true
-                        delay(60)
-                        runCatching { inputFocusRequester.requestFocus() }
-                        keyboardController?.show()
+                    graph.screenShare.imeShowRequests.collect { openKeyboard() }
+                }
+
+                // Closing the keyboard with Back or its own hide button closes Keys too.
+                LaunchedEffect(imeVisible, showKeyboard, keyboardRequest) {
+                    if (imeVisible) {
+                        keyboardWasUp = true
+                    } else if (showKeyboard && keyboardWasUp) {
+                        delay(200) // rotating the phone can hide the keyboard for a moment
+                        showKeyboard = false
                     }
                 }
 
-                LaunchedEffect(showKeyboard) {
+                LaunchedEffect(showKeyboard, keyboardRequest) {
                     if (showKeyboard) {
-                        delay(60)
-                        runCatching { inputFocusRequester.requestFocus() }
-                        keyboardController?.show()
+                        // The text box may not be laid out yet, so ask again until the keyboard is up.
+                        repeat(4) {
+                            delay(60)
+                            runCatching { inputFocusRequester.requestFocus() }
+                            keyboardController?.show()
+                            delay(300)
+                            if (imeVisible) return@LaunchedEffect
+                        }
                     } else {
                         keyboardController?.hide()
                     }
@@ -577,7 +603,12 @@ class ScreenShareViewerActivity : ComponentActivity() {
                                 label = "Keys",
                                 tint = if (showKeyboard) Color(0xFF0A84FF) else Color.White
                             ) {
-                                showKeyboard = !showKeyboard
+                                // Close only if the keyboard is really up; otherwise bring it back.
+                                if (showKeyboard && (imeVisible || hasHardwareKeyboard)) {
+                                    showKeyboard = false
+                                } else {
+                                    openKeyboard()
+                                }
                             }
                             ToolbarDivider()
                             ToolbarSegment(
